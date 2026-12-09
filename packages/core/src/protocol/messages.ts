@@ -1,0 +1,75 @@
+import type { Config, DeepPartial } from '../config/schema.js';
+import type { RobotState } from './version.js';
+
+/** Spec ch. 14. Every message is wrapped as { v: 1, type, t, seq, ...payload }; t = seconds since run start. */
+export interface Envelope {
+  v: 1;
+  t: number;
+  seq: number;
+}
+
+export type FieldTemplateId = 'futsal' | 'basketball' | 'tennis' | 'custom';
+
+export type FaultId =
+  | 'rtk_float' | 'rtk_lost' | 'rtk_jump' | 'wheel_slip' | 'calib_error' | 'imu_bias'
+  | 'nozzle_clog' | 'valve_stuck' | 'pump_fail' | 'low_battery' | 'obstacle' | 'link_drop' | 'slope';
+
+export const FAULT_IDS: readonly FaultId[] = [
+  'rtk_float', 'rtk_lost', 'rtk_jump', 'wheel_slip', 'calib_error', 'imu_bias',
+  'nozzle_clog', 'valve_stuck', 'pump_fail', 'low_battery', 'obstacle', 'link_drop', 'slope',
+];
+
+export type Command =
+  | { type: 'hello'; client: string; protocol: 1 }
+  | { type: 'heartbeat' }
+  | { type: 'teleop'; v: number; omega: number }
+  | { type: 'origin.set'; point: 'A' | 'B' }
+  | { type: 'field.load'; template: FieldTemplateId; params: Record<string, number> }
+  | { type: 'field.import'; format: 'json' | 'dxf'; data: string }
+  | { type: 'mission.plan' }
+  | { type: 'mission.start' }
+  | { type: 'mission.pause' }
+  | { type: 'mission.resume' }
+  | { type: 'mission.abort' }
+  | { type: 'estop' }
+  | { type: 'reset' }
+  | { type: 'paint.prime'; on: boolean }
+  | { type: 'paint.flush'; seconds: number }
+  | { type: 'config.set'; patch: DeepPartial<Config> }
+  | { type: 'calib.start'; kind: 'wheelRadius' | 'trackWidth' | 'nozzleOffset' }
+  // simulation only (ignored by the real robot)
+  | { type: 'sim.control'; action: 'play' | 'pause' | 'step' | 'reset'; timeScale?: number; seed?: number }
+  | { type: 'sim.fault'; fault: FaultId; on: boolean; params?: Record<string, number> };
+
+export type GnssFix = 0 | 1 | 2; // NONE, FLOAT, FIXED
+
+export interface Telemetry {
+  type: 'telemetry';
+  t: number;
+  state: RobotState;
+  subState?: string;
+  /** Estimated pose of the nozzle: world x, y, θ and field u, v. */
+  pose: { x: number; y: number; theta: number; u: number; v: number };
+  vel: { v: number; omega: number; vL: number; vR: number };
+  gnss: { fix: GnssFix; hAcc: number; numSV: number; lat: number; lon: number };
+  paint: { pressureBar: number; valveOpen: boolean; pumpOn: boolean; tankL: number; flowLmin: number };
+  battery: { volt: number; soc: number; powerW: number };
+  mission?: {
+    itemIndex: number; itemCount: number; progress: number;
+    crossTrack: number; paintedLen: number; etaS: number;
+  };
+  /** SIMULATION ONLY. */
+  truth?: { x: number; y: number; theta: number };
+}
+
+export interface EventMsg {
+  type: 'event';
+  t: number;
+  level: 'info' | 'warn' | 'fault';
+  code: string;
+  message: string;
+  data?: unknown;
+}
+
+export type RobotMessage = Telemetry | EventMsg;
+export type RobotMessageType = RobotMessage['type'];

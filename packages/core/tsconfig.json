@@ -1,0 +1,18 @@
+{
+  "extends": "../../tsconfig.base.json",
+  "compilerOptions": {
+    "outDir": "../../node_modules/.tsc/core",
+    "rootDir": "src",
+    "lib": [
+      "ES2022"
+    ],
+    "types": [],
+    "tsBuildInfoFile": "../../node_modules/.tsc/core.tsbuildinfo"
+  },
+  "include": [
+    "src"
+  ],
+  "exclude": [
+    "src/**/*.test.ts"
+  ]
+}

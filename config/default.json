@@ -1,0 +1,94 @@
+{
+  "robot": {
+    "trackWidth": 0.5,
+    "wheelRadius": 0.099,
+    "casterOffsetX": 0.48,
+    "footprint": { "length": 0.6, "width": 0.4 },
+    "massEmpty": 20.2,
+    "inertiaZ": 1.8,
+    "nozzleOffset": { "x": 0, "y": 0 },
+    "antennaOffset": { "x": 0, "y": 0 }
+  },
+  "motor": { "tauSpeed": 0.08, "maxWheelRpm": 160, "torqueCont": 6, "torquePeak": 18 },
+  "limits": { "vTransitMax": 1.0, "vManualMax": 0.5, "aMax": 0.5, "omegaMax": 1.2, "alphaMax": 2.0 },
+  "ground": { "rollingCoeff": 0.15, "slipStd": 0.02, "slipUpdateS": 0.5, "slopePct": 0 },
+  "paint": {
+    "tankVolumeL": 10,
+    "initialL": 10,
+    "densityKgPerL": 1.2,
+    "qRefLmin": 0.379,
+    "pRefBar": 2.76,
+    "fanAngleDeg": 80,
+    "nozzleHeight": 0.048,
+    "wetThicknessMm": 0.15,
+    "dotTimeS": 0.4,
+    "rasterCellM": 0.01,
+    "rasterMarginM": 2.0
+  },
+  "valve": { "openDelayS": 0.05, "closeDelayS": 0.03 },
+  "pump": { "setPressureBar": 2.76, "tauS": 0.3, "powerW": 25 },
+  "battery": {
+    "nominalV": 25.6,
+    "capacityAh": 10,
+    "energyWhNominal": 240,
+    "usableFraction": 0.8,
+    "efficiency": 0.7,
+    "electronicsW": 15,
+    "warnV": 25.6,
+    "faultV": 24.0,
+    "ocv": [[1.0, 26.8], [0.9, 26.4], [0.2, 25.6], [0.1, 24.0], [0.0, 22.4]]
+  },
+  "gnss": {
+    "rateHz": 10,
+    "latencyS": 0.08,
+    "sigmaFixed": 0.01,
+    "sigmaFloat": 0.25,
+    "base": { "lat": 32.9137, "lon": 35.2939 }
+  },
+  "imu": { "rateHz": 100, "gyroNoise": 0.005, "gyroBias": 0.002, "biasWalk": 0.0002 },
+  "encoder": { "cpr": 4096, "rateHz": 100 },
+  "ekf": { "sigmaV": 0.05, "sigmaOmega": 0.01, "historyS": 0.5, "mahalanobisGate": 9.21 },
+  "control": {
+    "rateHz": 50,
+    "kx": 1.0,
+    "ky": 25,
+    "ktheta": 6,
+    "kAlign": 2.5,
+    "alignTolDeg": 0.5,
+    "leadInM": 0.3,
+    "maxCrossTrackSpray": 0.03,
+    "faultCrossTrack": 0.15,
+    "minSpraySpeedFraction": 0.7
+  },
+  "planner": { "turnPenaltyS": 1.5, "twoOptMaxIter": 200, "mergeTolM": 0.01, "minArcR": 0.15 },
+  "safety": {
+    "geofenceMarginM": 2.0,
+    "watchdogS": 0.5,
+    "rtkLossS": 0.5,
+    "hAccMaxM": 0.05,
+    "abLengthTolM": 0.1
+  },
+  "sim": {
+    "physicsHz": 200,
+    "telemetryHz": 10,
+    "seed": 42,
+    "timeScale": 1,
+    "calibErrorR": 0.005,
+    "calibErrorB": 0.005,
+    "rtkFixAfterS": 5
+  },
+  "field": {
+    "template": "futsal",
+    "futsal": {
+      "length": 40,
+      "width": 20,
+      "centerCircleR": 3.0,
+      "penaltyArcR": 6.0,
+      "penaltyStraight": 3.16,
+      "penaltyMark": 6.0,
+      "secondMark": 10.0,
+      "cornerArcR": 0.25,
+      "lineWidth": 0.08
+    }
+  }
+}

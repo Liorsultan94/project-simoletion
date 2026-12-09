@@ -1,0 +1,74 @@
+import { expect, test } from '@playwright/test';
+
+const SCREENS = ['map', 'field', 'drive', 'sim', 'logs', 'results', 'settings'] as const;
+
+test.beforeEach(async ({ page }) => {
+  await page.goto('/');
+  await page.evaluate(() => localStorage.clear());
+  await page.goto('/#/map');
+});
+
+test('document is Hebrew RTL', async ({ page }) => {
+  await expect(page.locator('html')).toHaveAttribute('lang', 'he');
+  await expect(page.locator('html')).toHaveAttribute('dir', 'rtl');
+  const dir = await page.evaluate(() => getComputedStyle(document.body).direction);
+  expect(dir).toBe('rtl');
+});
+
+test('navigation reaches every screen and E-STOP is always visible', async ({ page }) => {
+  for (const s of SCREENS) {
+    await page.getByTestId(`tab-${s}`).click();
+    await expect(page.getByTestId(`screen-${s}`)).toBeVisible();
+    await expect(page).toHaveURL(new RegExp(`#/${s}$`));
+    await expect(page.getByTestId('estop')).toBeInViewport();
+  }
+});
+
+test('deep link opens the right screen', async ({ page }) => {
+  await page.goto('/#/settings');
+  await expect(page.getByTestId('screen-settings')).toBeVisible();
+  await expect(page.getByTestId('tab-settings')).toHaveAttribute('aria-current', 'page');
+});
+
+test('E-STOP latches until RESET', async ({ page }) => {
+  await page.getByTestId('estop').click();
+  await expect(page.getByTestId('chip-state')).toContainText('עצירת חירום');
+  await expect(page.getByRole('alert')).toBeVisible();
+  await page.getByRole('alert').getByRole('button', { name: 'RESET' }).click();
+  await expect(page.getByRole('alert')).toHaveCount(0);
+});
+
+test('config from default.json is loaded and edits persist', async ({ page }) => {
+  await page.goto('/#/settings');
+  const tw = page.locator('#cfg-robot\\.trackWidth');
+  await expect(tw).toHaveValue('0.5');
+  await expect(page.locator('#cfg-sim\\.seed')).toHaveValue('42');
+
+  await tw.fill('0.52');
+  await tw.press('Enter');
+  await page.reload();
+  await expect(page.locator('#cfg-robot\\.trackWidth')).toHaveValue('0.52');
+
+  // invalid value is rejected and the stored value is kept
+  const tw2 = page.locator('#cfg-robot\\.trackWidth');
+  await tw2.fill('-1');
+  await tw2.press('Enter');
+  await page.reload();
+  await expect(page.locator('#cfg-robot\\.trackWidth')).toHaveValue('0.52');
+});
+
+test('field template selection and nozzle height hint', async ({ page }) => {
+  await page.goto('/#/field');
+  await expect(page.getByTestId('tpl-futsal')).toHaveAttribute('aria-checked', 'true');
+  await expect(page.getByText('4.8 ס״מ')).toBeVisible();
+  await page.getByTestId('tpl-tennis').click();
+  await expect(page.getByTestId('tpl-tennis')).toHaveAttribute('aria-checked', 'true');
+  await expect(page.getByText('3 ס״מ')).toBeVisible(); // h = 0.05 / (2·tan40°) ≈ 3.0 cm
+});
+
+test('map canvas renders', async ({ page }) => {
+  const canvas = page.locator('canvas.map-canvas');
+  await expect(canvas).toBeVisible();
+  const size = await canvas.evaluate((c: HTMLCanvasElement) => c.width * c.height);
+  expect(size).toBeGreaterThan(0);
+});

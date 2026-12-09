@@ -1,0 +1,154 @@
+import type { ReactNode, SVGProps } from 'react';
+
+const paths: Record<string, ReactNode> = {
+  map: (
+    <>
+      <path d="M9 4 3.5 6v14L9 18l6 2 5.5-2V4L15 6 9 4Z" />
+      <path d="M9 4v14M15 6v14" />
+    </>
+  ),
+  field: (
+    <>
+      <rect x="3" y="5" width="18" height="14" rx="1.5" />
+      <path d="M12 5v14" />
+      <circle cx="12" cy="12" r="2.6" />
+      <path d="M3 9.5h2.5v5H3M21 9.5h-2.5v5H21" />
+    </>
+  ),
+  drive: (
+    <>
+      <circle cx="12" cy="12" r="8.5" />
+      <circle cx="12" cy="12" r="3" />
+      <path d="M12 3.5v3M12 17.5v3M3.5 12h3M17.5 12h3" />
+    </>
+  ),
+  sim: (
+    <>
+      <rect x="3" y="4" width="18" height="13" rx="2" />
+      <path d="m10 8.2 4.5 2.8-4.5 2.8V8.2Z" />
+      <path d="M8 20.5h8" />
+    </>
+  ),
+  logs: (
+    <>
+      <path d="M4 19.5h16" />
+      <path d="m4.5 15 4-4.5 3.5 3 6.5-7" />
+      <circle cx="18.5" cy="6.5" r="1" />
+    </>
+  ),
+  results: (
+    <>
+      <circle cx="12" cy="12" r="8.5" />
+      <circle cx="12" cy="12" r="5" />
+      <circle cx="12" cy="12" r="1.5" />
+    </>
+  ),
+  settings: (
+    <>
+      <path d="M4 7h9M17 7h3M4 17h3M11 17h9" />
+      <circle cx="15" cy="7" r="2.2" />
+      <circle cx="9" cy="17" r="2.2" />
+      <path d="M4 12h5M13 12h7" />
+      <circle cx="11" cy="12" r="2.2" />
+    </>
+  ),
+  stop: (
+    <>
+      <path d="M8.2 3h7.6L21 8.2v7.6L15.8 21H8.2L3 15.8V8.2L8.2 3Z" />
+      <path d="M8.5 12h7" />
+    </>
+  ),
+  plus: <path d="M12 5v14M5 12h14" />,
+  minus: <path d="M5 12h14" />,
+  target: (
+    <>
+      <circle cx="12" cy="12" r="7" />
+      <path d="M12 2.5v4M12 17.5v4M2.5 12h4M17.5 12h4" />
+    </>
+  ),
+  follow: (
+    <>
+      <path d="M12 3 19 20l-7-4-7 4 7-17Z" />
+    </>
+  ),
+  play: <path d="M7 5v14l12-7L7 5Z" />,
+  pause: <path d="M8 5v14M16 5v14" />,
+  step: <path d="M6 5v14l9-7-9-7ZM18 5v14" />,
+  reset: (
+    <>
+      <path d="M4 12a8 8 0 1 0 2.4-5.7" />
+      <path d="M4 4v4.5h4.5" />
+    </>
+  ),
+  x: <path d="M6 6l12 12M18 6 6 18" />,
+  chevron: <path d="m6 9 6 6 6-6" />,
+  download: (
+    <>
+      <path d="M12 4v11M7 10.5l5 5 5-5" />
+      <path d="M4.5 19.5h15" />
+    </>
+  ),
+  upload: (
+    <>
+      <path d="M12 16V5M7 9.5l5-5 5 5" />
+      <path d="M4.5 19.5h15" />
+    </>
+  ),
+  pin: (
+    <>
+      <path d="M12 21s-6.5-6.1-6.5-11a6.5 6.5 0 0 1 13 0c0 4.9-6.5 11-6.5 11Z" />
+      <circle cx="12" cy="10" r="2.3" />
+    </>
+  ),
+  droplet: <path d="M12 3.5s6 6.4 6 10.5a6 6 0 0 1-12 0c0-4.1 6-10.5 6-10.5Z" />,
+  bolt: <path d="M13 3 5 13.5h6L10 21l8-10.5h-6L13 3Z" />,
+  clock: (
+    <>
+      <circle cx="12" cy="12" r="8.5" />
+      <path d="M12 7.5V12l3 2" />
+    </>
+  ),
+  ruler: (
+    <>
+      <path d="M3.5 15.5 15.5 3.5l5 5-12 12-5-5Z" />
+      <path d="m7 12 2 2M10 9l2 2M13 6l2 2" />
+    </>
+  ),
+  bell: (
+    <>
+      <path d="M6 16.5V11a6 6 0 0 1 12 0v5.5l1.5 2h-15l1.5-2Z" />
+      <path d="M10 20.5a2 2 0 0 0 4 0" />
+    </>
+  ),
+  search: (
+    <>
+      <circle cx="11" cy="11" r="6.5" />
+      <path d="m16 16 4 4" />
+    </>
+  ),
+  layers: (
+    <>
+      <path d="m12 3.5 8.5 4.5-8.5 4.5L3.5 8 12 3.5Z" />
+      <path d="m3.5 12 8.5 4.5 8.5-4.5M3.5 16l8.5 4.5 8.5-4.5" />
+    </>
+  ),
+};
+
+export type IconName = keyof typeof paths;
+
+export function Icon({ name, ...rest }: { name: IconName } & SVGProps<SVGSVGElement>) {
+  return (
+    <svg
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth={1.8}
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden="true"
+      {...rest}
+    >
+      {paths[name]}
+    </svg>
+  );
+}
