@@ -82,6 +82,15 @@ export function SettingsScreen() {
     URL.revokeObjectURL(a.href);
   };
 
+  const copyConfig = async () => {
+    try {
+      await navigator.clipboard.writeText(JSON.stringify(config, null, 2));
+      toast(t('settings.copied'), 'ok');
+    } catch {
+      toast(t('settings.copy.error'), 'warn');
+    }
+  };
+
   const importConfig = async (f: File) => {
     try {
       const ok = replaceConfig(JSON.parse(await f.text()));
@@ -109,6 +118,9 @@ export function SettingsScreen() {
         <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
           <button type="button" className="btn sm" onClick={exportConfig}>
             <Icon name="download" /> {t('settings.export')}
+          </button>
+          <button type="button" className="btn sm" onClick={copyConfig}>
+            {t('settings.copy')}
           </button>
           <button type="button" className="btn sm" onClick={() => fileRef.current?.click()}>
             <Icon name="upload" /> {t('settings.import')}

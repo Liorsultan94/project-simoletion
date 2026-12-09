@@ -309,5 +309,8 @@
   "drive.hold": "החזיקו וגררו",
   "sim.note": "הסימולציה רצה ב-Web Worker בקצב של 200 הרץ, ואותו קוד בדיוק ירוץ גם על הרובוט האמיתי.",
   "settings.noResults": "לא נמצאו פרמטרים",
-  "settings.reset.done": "ההגדרות אופסו לברירת המחדל"
+  "settings.reset.done": "ההגדרות אופסו לברירת המחדל",
+  "settings.copy": "העתקת תצורה",
+  "settings.copied": "התצורה הועתקה ללוח",
+  "settings.copy.error": "לא ניתן להעתיק בדפדפן הזה"
 }

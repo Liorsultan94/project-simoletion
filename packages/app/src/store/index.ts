@@ -34,9 +34,15 @@ function savePatch(p: DeepPartial<Config>): void {
   }
 }
 
+/** URL hash per screen: plain `#name` only (`#settings` is reserved by the artifact host). */
+export const SCREEN_HASH: Record<Screen, string> = {
+  map: 'map', field: 'field', drive: 'drive', sim: 'sim', logs: 'logs', results: 'results', settings: 'config',
+};
+
 function screenFromHash(): Screen {
   const h = location.hash.replace(/^#\/?/, '');
-  return (SCREENS as readonly string[]).includes(h) ? (h as Screen) : 'map';
+  const hit = (Object.keys(SCREEN_HASH) as Screen[]).find((k) => SCREEN_HASH[k] === h);
+  return hit ?? 'map';
 }
 
 export interface Toast {
@@ -79,7 +85,7 @@ const initialPatch = loadPatch();
 export const useApp = create<AppState>((set, get) => ({
   screen: screenFromHash(),
   go: (s) => {
-    if (location.hash !== `#/${s}`) location.hash = `/${s}`;
+    if (location.hash !== `#${SCREEN_HASH[s]}`) location.hash = SCREEN_HASH[s];
     set({ screen: s });
   },
 

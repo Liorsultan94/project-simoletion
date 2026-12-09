@@ -31,6 +31,7 @@
   --estop-h: 60px;
   --rail-w: 96px;
   --safe-b: env(safe-area-inset-bottom, 0px);
+  --safe-t: env(safe-area-inset-top, 0px);
 
   color-scheme: dark;
   font-family: 'Heebo Variable', 'Heebo', 'Segoe UI', 'Noto Sans Hebrew', Arial, sans-serif;
@@ -55,7 +56,8 @@ h1, h2, h3, p { margin: 0; }
 .app {
   height: 100%;
   display: grid;
-  grid-template-rows: var(--statusbar-h) 1fr auto;
+  grid-template-rows: calc(var(--statusbar-h) + var(--safe-t)) 1fr auto;
+  padding-inline: env(safe-area-inset-left, 0px) env(safe-area-inset-right, 0px);
   grid-template-columns: 1fr;
   grid-template-areas: 'status' 'main' 'dock';
 }
@@ -65,7 +67,7 @@ h1, h2, h3, p { margin: 0; }
   display: flex;
   align-items: center;
   gap: 8px;
-  padding: 0 12px;
+  padding: var(--safe-t) 12px 0;
   background: rgb(10 16 29 / 0.85);
   backdrop-filter: blur(12px);
   border-bottom: 1px solid var(--line);
@@ -166,7 +168,7 @@ main.screen {
 @media (min-width: 960px) {
   .app {
     grid-template-columns: var(--rail-w) 1fr;
-    grid-template-rows: var(--statusbar-h) 1fr;
+    grid-template-rows: calc(var(--statusbar-h) + var(--safe-t)) 1fr;
     grid-template-areas: 'status status' 'dock main';
   }
   .dock {
@@ -418,7 +420,7 @@ main.screen {
 .ocv th { color: var(--muted); font-weight: 500; }
 
 /* ---------- toasts ---------- */
-.toasts { position: fixed; top: calc(var(--statusbar-h) + 66px); left: 50%; transform: translateX(-50%); display: grid; gap: 8px; z-index: 50; width: min(420px, calc(100% - 24px)); }
+.toasts { position: fixed; top: calc(var(--statusbar-h) + var(--safe-t) + 66px); left: 50%; transform: translateX(-50%); display: grid; gap: 8px; z-index: 50; width: min(420px, calc(100% - 24px)); }
 .toast {
   background: rgb(18 28 49 / 0.95); backdrop-filter: blur(10px); border: 1px solid var(--line-2);
   border-radius: 14px; padding: 10px 14px; font-size: 14px; font-weight: 550; box-shadow: var(--shadow);

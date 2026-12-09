@@ -1,11 +1,14 @@
 import { expect, test } from '@playwright/test';
 
 const SCREENS = ['map', 'field', 'drive', 'sim', 'logs', 'results', 'settings'] as const;
+const HASH: Record<(typeof SCREENS)[number], string> = {
+  map: 'map', field: 'field', drive: 'drive', sim: 'sim', logs: 'logs', results: 'results', settings: 'config',
+};
 
 test.beforeEach(async ({ page }) => {
   await page.goto('/');
   await page.evaluate(() => localStorage.clear());
-  await page.goto('/#/map');
+  await page.goto('/#map');
 });
 
 test('document is Hebrew RTL', async ({ page }) => {
@@ -19,13 +22,13 @@ test('navigation reaches every screen and E-STOP is always visible', async ({ pa
   for (const s of SCREENS) {
     await page.getByTestId(`tab-${s}`).click();
     await expect(page.getByTestId(`screen-${s}`)).toBeVisible();
-    await expect(page).toHaveURL(new RegExp(`#/${s}$`));
+    await expect(page).toHaveURL(new RegExp(`#${HASH[s]}$`));
     await expect(page.getByTestId('estop')).toBeInViewport();
   }
 });
 
 test('deep link opens the right screen', async ({ page }) => {
-  await page.goto('/#/settings');
+  await page.goto('/#config');
   await expect(page.getByTestId('screen-settings')).toBeVisible();
   await expect(page.getByTestId('tab-settings')).toHaveAttribute('aria-current', 'page');
 });
@@ -39,7 +42,7 @@ test('E-STOP latches until RESET', async ({ page }) => {
 });
 
 test('config from default.json is loaded and edits persist', async ({ page }) => {
-  await page.goto('/#/settings');
+  await page.goto('/#config');
   const tw = page.locator('#cfg-robot\\.trackWidth');
   await expect(tw).toHaveValue('0.5');
   await expect(page.locator('#cfg-sim\\.seed')).toHaveValue('42');
@@ -58,7 +61,7 @@ test('config from default.json is loaded and edits persist', async ({ page }) =>
 });
 
 test('field template selection and nozzle height hint', async ({ page }) => {
-  await page.goto('/#/field');
+  await page.goto('/#field');
   await expect(page.getByTestId('tpl-futsal')).toHaveAttribute('aria-checked', 'true');
   await expect(page.getByText('4.8 ס״מ')).toBeVisible();
   await page.getByTestId('tpl-tennis').click();
