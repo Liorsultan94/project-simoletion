@@ -27,12 +27,16 @@ export const CONFIG_UNITS: Record<string, string> = {
   'safety.geofenceMarginM': 'm', 'safety.watchdogS': 's', 'safety.rtkLossS': 's',
   'safety.hAccMaxM': 'm', 'safety.abLengthTolM': 'm',
   'sim.physicsHz': 'Hz', 'sim.telemetryHz': 'Hz', 'sim.timeScale': '×', 'sim.rtkFixAfterS': 's',
+  'sim.site.x': 'm', 'sim.site.y': 'm', 'sim.site.heading': 'rad', 'sim.site.length': 'm', 'sim.site.width': 'm',
+  'sim.site.edgeNoiseM': 'm',
+  'scan.speed': 'm/s', 'scan.turnRate': 'rad/s', 'scan.followOmega': 'rad/s', 'scan.aheadM': 'm', 'scan.sideM': 'm',
+  'scan.marginM': 'm', 'scan.maxDistanceM': 'm',
 };
 
 /** Sections shown in the settings screen, in order. `field` is edited on the Field screen. */
 export const CONFIG_SECTIONS = [
   'robot', 'motor', 'limits', 'ground', 'paint', 'valve', 'pump', 'battery',
-  'gnss', 'imu', 'encoder', 'ekf', 'control', 'planner', 'safety', 'sim',
+  'gnss', 'imu', 'encoder', 'ekf', 'control', 'planner', 'safety', 'scan', 'sim',
 ] as const;
 
 /** Flatten numeric leaves of a section: [['robot.trackWidth', 0.5], ...]. Arrays are skipped. */

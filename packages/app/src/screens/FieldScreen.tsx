@@ -142,42 +142,57 @@ function CustomEditor() {
   );
 }
 
-/** A and B (spec ch. 8): saved where the robot stands, or in one click in the simulator. */
-function OriginCard() {
+/** The scanned area (decision 30): its size, and the button that sends the chosen field to the robot. */
+function ScanCard({ field }: { field: FieldDef | null }) {
+  const site = useApp((s) => s.site);
+  const confirmed = useApp((s) => s.fieldConfirmed);
+  const confirm = useApp((s) => s.confirmField);
+  const startScan = useApp((s) => s.startScan);
+  const margin = useApp((s) => s.config.scan.marginM);
   const tel = useApp((s) => s.telemetry);
-  const kind = useApp((s) => s.transport.kind);
-  const send = useApp((s) => s.send);
-  const quick = useApp((s) => s.quickOrigin);
-  const can = kind !== 'none' && tel?.state === 'IDLE' && tel.gnss.fix === 2;
-  const set = tel?.frame?.set === true;
+  const placed = tel?.frame?.set === true;
+  const idle = tel?.state === 'IDLE' || tel?.state === 'DONE' || tel?.state === 'PLANNED';
+  if (!site) {
+    return (
+      <section className="card scan-card" id="field-scan" data-testid="scan-card">
+        <h2>
+          <Icon name="search" width={18} height={18} /> {t('scan.none')}
+        </h2>
+        <p className="hint">{t('scan.noneHint')}</p>
+      </section>
+    );
+  }
+  const fits = field ? field.length <= site.length - 2 * margin + 1e-6 && field.width <= site.width - 2 * margin + 1e-6 : false;
   return (
-    <section className="card" id="field-origin">
+    <section className="card scan-card" id="field-scan" data-testid="scan-card">
       <h2>
-        <Icon name="pin" width={18} height={18} /> {t('field.origin.title')}
-        {set && <span className="badge ok" data-testid="origin-ok">{t('field.origin.done')}</span>}
+        <Icon name="search" width={18} height={18} /> {t('scan.title')}
+        {confirmed && placed && <span className="badge ok" data-testid="field-ok">{t('field.origin.done')}</span>}
       </h2>
-      <div className="step">
-        <span className="pin a">A</span>
-        <span className="grow">{t('field.origin.A')}</span>
-        <button type="button" className="btn sm" disabled={!can} onClick={() => send({ type: 'origin.set', point: 'A' })} data-testid="set-a">
-          {t('field.origin.setA')}
+      <div className="scan-size">
+        <div className="stat">
+          <span className="k">{t('scan.size')}</span>
+          <span className="v num" data-testid="site-size">
+            {site.length.toFixed(1)} × {site.width.toFixed(1)} {t('field.params.unit.m')}
+          </span>
+        </div>
+        <div className="stat">
+          <span className="k">{t('scan.usable', { m: margin })}</span>
+          <span className="v num">
+            {(site.length - 2 * margin).toFixed(1)} × {(site.width - 2 * margin).toFixed(1)} {t('field.params.unit.m')}
+          </span>
+        </div>
+      </div>
+      {field && !fits && <p className="hint warn-text">{t('scan.tooBig')}</p>}
+      <div className="scan-actions">
+        <button type="button" className="btn primary" disabled={!field || !fits} onClick={confirm} data-testid="confirm-field">
+          <Icon name="check" /> {t('scan.confirm')}
+        </button>
+        <button type="button" className="btn ghost" disabled={!idle} onClick={startScan} data-testid="rescan">
+          <Icon name="search" /> {t('scan.rescan')}
         </button>
       </div>
-      <div className="step">
-        <span className="pin b">B</span>
-        <span className="grow">{t('field.origin.B')}</span>
-        <button type="button" className="btn sm" disabled={!can} onClick={() => send({ type: 'origin.set', point: 'B' })} data-testid="set-b">
-          {t('field.origin.setB')}
-        </button>
-      </div>
-      {kind === 'sim' && (
-        <button type="button" className="btn primary" style={{ marginTop: 10, width: '100%' }} disabled={!can} onClick={quick} data-testid="quick-origin">
-          <Icon name="pin" /> {t('field.origin.quick')}
-        </button>
-      )}
-      <p className="hint" style={{ marginTop: 10 }}>
-        {!can && kind !== 'none' && !set ? t('field.origin.wait') : t('field.origin.hint')}
-      </p>
+      {confirmed && placed && <p className="hint">{t('scan.confirmed')}</p>}
     </section>
   );
 }
@@ -223,6 +238,8 @@ export function FieldScreen() {
           <p>{t('field.subtitle')}</p>
         </div>
       </div>
+
+      <ScanCard field={field} />
 
       <div className="tpl-grid" role="radiogroup" aria-label={t('field.template')}>
         {TEMPLATES.map((id) => (
@@ -359,7 +376,7 @@ export function FieldScreen() {
             </div>
           </section>
 
-          <OriginCard />
+          
         </div>
       </div>
     </div>

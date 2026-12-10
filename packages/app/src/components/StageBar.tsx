@@ -2,21 +2,16 @@ import { useApp, type Screen } from '../store';
 import { STEPS, useMission, type Step } from '../store/mission';
 import { t, tk } from '../i18n';
 import { Icon } from './Icon';
-import { goToOrigin } from './MainAction';
 
-const TARGET: Record<Step, Screen | 'origin'> = {
-  field: 'field', dims: 'field', origin: 'origin', plan: 'map', mark: 'map', results: 'results',
+const TARGET: Record<Step, Screen> = {
+  scan: 'map', field: 'field', plan: 'map', mark: 'map', results: 'results',
 };
 
-/** The job as six steps, with a check on each one that is done. */
+/** The job as five steps, with a check on each one that is done. */
 export function StageBar({ compact = false }: { compact?: boolean }) {
   const m = useMission();
   const go = useApp((s) => s.go);
-  const open = (s: Step) => {
-    const to = TARGET[s];
-    if (to === 'origin') goToOrigin(go);
-    else go(to);
-  };
+  const open = (s: Step) => go(TARGET[s]);
 
   if (compact) {
     return (

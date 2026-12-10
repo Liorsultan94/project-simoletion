@@ -3,7 +3,7 @@ import { fitCamera, renderScene, type Viewport } from '../canvas/scene2d';
 import type { Camera } from '../canvas/camera';
 import { useApp } from '../store';
 import { paintLayer } from '../canvas/paintLayer';
-import { useCurrentField } from '../store/field';
+import { useActiveField } from '../store/field';
 import { t } from '../i18n';
 
 /** Metres shown across the narrow side of the box in "follow" mode. */
@@ -19,7 +19,7 @@ export function LiveMiniMap({ initialMode = 'follow' }: { initialMode?: 'follow'
   const trail = useApp((s) => s.trail);
   const paintVersion = useApp((s) => s.paintVersion);
   const frame = useApp((s) => s.fieldFrame);
-  const field = useCurrentField();
+  const field = useActiveField();
   const pose = tel ? { x: tel.pose.x, y: tel.pose.y, theta: tel.pose.theta } : parked;
   const vp = useRef<Viewport>({ w: 0, h: 0, dpr: 1 });
   const [size, setSize] = useState(0);

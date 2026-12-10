@@ -39,6 +39,7 @@ export function LinesList({ field, selected, onSelect }: { field: FieldDef | nul
   const groups = useMemo(() => lineGroups(field), [field]);
   const mission = useApp((s) => s.telemetry?.mission);
   const plan = useApp((s) => s.plan);
+  const site = useApp((s) => s.site);
   const state = useApp((s) => s.telemetry?.state);
   // each line's status from the plan order and the robot's progress
   const status = useMemo(() => {
@@ -62,7 +63,7 @@ export function LinesList({ field, selected, onSelect }: { field: FieldDef | nul
         </span>
       </div>
       {groups.length === 0 ? (
-        <p className="pempty">{t('lines.empty')}</p>
+        <p className="pempty">{t(site ? 'lines.empty' : 'lines.scanFirst')}</p>
       ) : (
         <>
           <ul className="lines" role="listbox" aria-label={t('lines.title')}>

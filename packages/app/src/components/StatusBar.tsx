@@ -1,5 +1,5 @@
 import { useApp } from '../store';
-import { useCurrentField } from '../store/field';
+import { useActiveField } from '../store/field';
 import { t, tk } from '../i18n';
 import { EStopButton } from './Dock';
 import { batteryTone, tankTone } from '../ui/levels';
@@ -13,7 +13,8 @@ export function StatusBar() {
   const kind = useApp((s) => s.transport.kind);
   const estop = useApp((s) => s.estopLatched);
   const tpl = useApp((s) => s.fieldTemplate);
-  const field = useCurrentField();
+  const field = useActiveField();
+  const site = useApp((s) => s.site);
 
   const fix = tel?.gnss.fix;
   const rtkTone = fix === 2 ? 'ok' : fix === 1 ? 'warn' : tel ? 'bad' : '';
@@ -23,8 +24,12 @@ export function StatusBar() {
     <>
       <span className="num">{`${r1(field.length)}×${r1(field.width)}`}</span> {t('unit.m')}
     </>
+  ) : site ? (
+    <>
+      <span className="num">{`${r1(site.length)}×${r1(site.width)}`}</span> {t('unit.m')}
+    </>
   ) : (
-    t('top.noField')
+    t('top.scanFirst')
   );
 
   return (
@@ -34,7 +39,7 @@ export function StatusBar() {
           <BrandGlyph />
         </div>
         <div className="top-name">
-          <b>{tk(`field.tpl.${tpl}`)}</b>
+          <b>{field ? tk(`field.tpl.${tpl}`) : site ? t('top.scanned') : t('field.none')}</b>
           <small>{dims}</small>
         </div>
       </div>

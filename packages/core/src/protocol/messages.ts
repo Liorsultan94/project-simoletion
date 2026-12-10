@@ -1,6 +1,8 @@
 import type { MissionPlan } from '../planner/plan.js';
 import type { Config, DeepPartial } from '../config/schema.js';
 import type { RobotState } from './version.js';
+import type { SiteRect } from '../control/scan.js';
+import type { Vec2 } from '../math/vec2.js';
 
 /** Spec ch. 14. Every message is wrapped as { v: 1, type, t, seq, ...payload }; t = seconds since run start. */
 export interface Envelope {
@@ -28,6 +30,8 @@ export type Command =
   | { type: 'origin.set'; point: 'A' | 'B'; /** SIMULATION ONLY: quick set-up at a world point. */ at?: { x: number; y: number } }
   | { type: 'field.load'; template: FieldTemplateId; params: Record<string, number> }
   | { type: 'field.import'; format: 'json' | 'dxf'; data: string }
+  /** Find the grass area: drive around its edge and measure it (decision 30). */
+  | { type: 'site.scan'; action: 'start' | 'stop' }
   | { type: 'mission.plan' }
   | { type: 'mission.start' }
   | { type: 'mission.pause' }
@@ -67,6 +71,8 @@ export interface Telemetry {
     sigmaX: number; sigmaY: number; sigmaTheta: number;
     innov: number; d2: number; accepted: number; rejected: number; headingInit: boolean;
   };
+  /** Site scan progress (SCANNING). */
+  scan?: { phase: string; distance: number; corners: number; points: number };
   /** Field frame in use (A in world, α of AB); set = from a surveyed A/B. */
   frame?: { A: { x: number; y: number }; alpha: number; set: boolean };
   /** SIMULATION ONLY. */
@@ -103,5 +109,14 @@ export interface PlanMsg {
   plan: MissionPlan | null;
 }
 
-export type RobotMessage = Telemetry | EventMsg | PaintTiles | PlanMsg;
+/** Site scan: edge points found so far (world) and, once done, the fitted rectangle (decision 30). */
+export interface ScanMsg {
+  type: 'scan';
+  t: number;
+  active: boolean;
+  boundary: Vec2[];
+  site: SiteRect | null;
+}
+
+export type RobotMessage = Telemetry | EventMsg | PaintTiles | PlanMsg | ScanMsg;
 export type RobotMessageType = RobotMessage['type'];

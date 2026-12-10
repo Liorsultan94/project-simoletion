@@ -1,4 +1,4 @@
-import type { FieldDef, FieldFrame, Furniture, MissionPlan, Pose, Primitive, Vec2 } from '@fm/core';
+import type { FieldDef, FieldFrame, Furniture, MissionPlan, Pose, Primitive, SiteRect, Vec2 } from '@fm/core';
 import { applyWorldTransform, screenToWorld, type Camera } from './camera';
 import { getTextures, worldPattern } from './textures';
 import { drawRobot, type RobotLook } from './robot2d';
@@ -41,6 +41,8 @@ export interface Scene {
   sigma?: number;
   look: RobotLook;
   layers: Layers;
+  /** Site scan: edge points found so far and the measured area (world, decision 30). */
+  scan?: { boundary: ReadonlyArray<Vec2>; site: SiteRect | null; active: boolean } | null;
 }
 
 /** Direction and length of a shadow cast by 1 m of height (sun in the south-west, ~50° up). */
@@ -537,6 +539,7 @@ export function renderScene(ctx: CanvasRenderingContext2D, cam: Camera, vp: View
     }
     if (scene.highlight?.size) drawHighlight(ctx, cam, scene);
   }
+  if (scene.scan) drawScan(ctx, cam, scene.scan, !scene.field);
   if (scene.layers.path && scene.trail && scene.trail.length > 1) drawTrail(ctx, cam, scene.trail);
   if (scene.layers.paint && scene.paint && scene.paint.tiles.size) drawPaint(ctx, scene.frame, scene.paint);
   if (scene.layers.grass && opts.lighting !== false) drawLight(ctx, vp);
@@ -652,6 +655,74 @@ function drawTrail(ctx: CanvasRenderingContext2D, cam: Camera, pts: ReadonlyArra
   ctx.lineWidth = 2 * px;
   ctx.stroke();
   ctx.restore();
+}
+
+/** The scanned edge: points as they are found, then the measured rectangle with its size. */
+function drawScan(ctx: CanvasRenderingContext2D, cam: Camera, scan: NonNullable<Scene['scan']>, labels: boolean): void {
+  const px = 1 / cam.scale;
+  ctx.save();
+  if (scan.site) {
+    const c = scan.site.corners;
+    ctx.beginPath();
+    ctx.moveTo(c[0].x, c[0].y);
+    for (let i = 1; i < 4; i++) ctx.lineTo(c[i]!.x, c[i]!.y);
+    ctx.closePath();
+    if (labels) {
+      ctx.fillStyle = 'rgba(255,255,255,0.06)';
+      ctx.fill();
+    }
+    ctx.setLineDash([8 * px, 6 * px]);
+    ctx.strokeStyle = labels ? 'rgba(255,255,255,0.9)' : 'rgba(255,255,255,0.35)';
+    ctx.lineWidth = 2 * px;
+    ctx.stroke();
+    ctx.setLineDash([]);
+    if (labels) {
+      const mid = (a: Vec2, b: Vec2) => ({ x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 });
+      const tag = (p: Vec2, text: string) => {
+        ctx.save();
+        ctx.translate(p.x, p.y);
+        ctx.scale(1, -1);
+        ctx.font = `700 ${12 * px}px system-ui, sans-serif`;
+        const w = ctx.measureText(text).width + 12 * px;
+        const h = 20 * px;
+        ctx.fillStyle = 'rgba(16,24,40,0.82)';
+        ctx.beginPath();
+        ctx.roundRect(-w / 2, -h / 2, w, h, 6 * px);
+        ctx.fill();
+        ctx.fillStyle = '#fff';
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.fillText(text, 0, 0.5 * px);
+        ctx.restore();
+      };
+      tag(mid(c[0], c[1]), `${scan.site.length.toFixed(1)} m`);
+      tag(mid(c[1], c[2]), `${scan.site.width.toFixed(1)} m`);
+    }
+  }
+  if (scan.active || !scan.site) {
+    ctx.fillStyle = 'rgba(250, 204, 21, 0.95)';
+    const r = Math.max(0.06, 2.2 * px);
+    for (const p of scan.boundary) {
+      ctx.beginPath();
+      ctx.arc(p.x, p.y, r, 0, Math.PI * 2);
+      ctx.fill();
+    }
+  }
+  ctx.restore();
+}
+
+/** Camera that frames a set of world points (with a margin) inside the viewport. */
+export function fitPoints(pts: ReadonlyArray<Vec2>, vp: Viewport, pad = { top: 70, bottom: 190, side: 70 }, minSpan = 20): Camera {
+  const xs = pts.map((p) => p.x);
+  const ys = pts.map((p) => p.y);
+  let x0 = Math.min(...xs), x1 = Math.max(...xs), y0 = Math.min(...ys), y1 = Math.max(...ys);
+  const gx = Math.max(0, minSpan - (x1 - x0)) / 2 + 3;
+  const gy = Math.max(0, minSpan - (y1 - y0)) / 2 + 3;
+  x0 -= gx; x1 += gx; y0 -= gy; y1 += gy;
+  const availW = Math.max(100, vp.w - 2 * pad.side);
+  const availH = Math.max(100, vp.h - pad.top - pad.bottom);
+  const scale = Math.min(availW / (x1 - x0), availH / (y1 - y0));
+  return { cx: (x0 + x1) / 2, cy: (y0 + y1) / 2 - (pad.bottom - pad.top) / 2 / scale, scale };
 }
 
 /** Camera that frames the whole field (plus run-off) inside the viewport, leaving room for overlays. */

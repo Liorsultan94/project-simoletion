@@ -17,3 +17,10 @@ export function useCurrentField(): FieldDef | null {
     }
   }, [t, params, custom]);
 }
+
+/** The field on the robot: only once the area is scanned and the user confirmed a field (decision 30). */
+export function useActiveField(): FieldDef | null {
+  const f = useCurrentField();
+  const ok = useApp((s) => s.site !== null && s.fieldConfirmed);
+  return ok ? f : null;
+}

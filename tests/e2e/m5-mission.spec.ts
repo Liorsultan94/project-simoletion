@@ -1,4 +1,4 @@
-import { expect, test } from '@playwright/test';
+import { expect, test, type Page } from '@playwright/test';
 
 test.beforeEach(async ({ page }) => {
   await page.goto('/');
@@ -6,17 +6,35 @@ test.beforeEach(async ({ page }) => {
   await page.goto('/#field');
 });
 
-test('quick A/B, plan, start, pause and resume a mission', async ({ page }) => {
-  test.setTimeout(60_000);
-  const quick = page.getByTestId('quick-origin');
-  await quick.scrollIntoViewIfNeeded();
-  await expect(quick).toBeEnabled({ timeout: 12_000 }); // RTK FIXED
-  await quick.click();
-  await expect(page.getByTestId('origin-ok')).toBeVisible();
-
+/** Scan the grass area at ×20 and confirm the (default) futsal field for it. */
+async function scanAndConfirm(page: Page) {
   await page.goto('/#map');
   const act = page.getByTestId('main-action');
+  await expect(act).toBeEnabled({ timeout: 12_000 }); // RTK FIXED
+  await act.click();
+  await expect(act).toContainText('עצירת הסריקה');
+  await page.getByTestId('speed-20').click();
+  await expect(act).toContainText('בחירת מגרש', { timeout: 90_000 });
+  await act.click();
+  await expect(page.getByTestId('site-size')).toContainText('48.0 × 27.0');
+  await page.getByTestId('confirm-field').click();
+  await expect(page.getByTestId('field-ok')).toBeVisible();
+  await page.goto('/#map');
+  await page.getByTestId('speed-1').click();
+}
+
+test('scan, pick the field, plan, start, pause and resume a mission', async ({ page, isMobile }) => {
+  test.setTimeout(150_000);
+  await scanAndConfirm(page);
+  const act = page.getByTestId('main-action');
   await expect(act).toContainText('תכנון');
+  // the lines of the confirmed field are listed and can be picked
+  if (isMobile) await page.getByTestId('sheet-handle').click();
+  const row = page.getByTestId('line-boundary');
+  await row.click();
+  await expect(row).toHaveAttribute('aria-selected', 'true');
+  await row.click();
+  if (isMobile) await page.getByTestId('sheet-handle').click();
   await act.click();
   await expect(act).toContainText('התחלת סימון');
   await act.click();
@@ -28,11 +46,14 @@ test('quick A/B, plan, start, pause and resume a mission', async ({ page }) => {
   await expect(act).toContainText('השהיה', { timeout: 10_000 });
 });
 
-test('the A/B buttons wait for RTK FIXED', async ({ page }) => {
-  const a = page.getByTestId('set-a');
-  await a.scrollIntoViewIfNeeded();
-  await expect(a).toBeDisabled();
-  await expect(a).toBeEnabled({ timeout: 12_000 });
+test('the scan can be stopped', async ({ page }) => {
+  await page.goto('/#map');
+  const act = page.getByTestId('main-action');
+  await expect(act).toBeEnabled({ timeout: 12_000 });
+  await act.click();
+  await expect(act).toContainText('עצירת הסריקה');
+  await act.click();
+  await expect(act).toContainText('סריקת השטח');
 });
 
 test('fast-forward: the speed buttons on the map change how fast the robot works', async ({ page }) => {

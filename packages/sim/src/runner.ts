@@ -115,6 +115,8 @@ export class SimRunner {
   private flush(withTelemetry: boolean): void {
     const plan = this.sim.planMessage();
     if (plan) this.out(plan);
+    const scan = this.sim.scanMessage();
+    if (scan) this.out(scan);
     for (const e of this.sim.drainEvents()) this.out(e);
     if (withTelemetry) {
       this.lastTelWall = this.opts.now();

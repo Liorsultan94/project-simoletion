@@ -1,7 +1,7 @@
 import {
   applyConfigPatch, bodyToWorld, buildCustomField, buildField, enuToLatLon, fieldFrameFromAB, MissionExecutor,
-  mulberry32, planMission, PoseEKF, worldToField, wrapAngle,
-  type FieldDef, type MissionPlan,
+  mulberry32, planMission, PoseEKF, worldToField, wrapAngle, ScanExecutor, frameInSite,
+  type FieldDef, type MissionPlan, type ScanMsg, type SiteRect,
   type Command, type Config, type EventMsg, type FieldFrame, type GnssFix, type Pose, type Rng,
   type FaultId, type PaintTiles, type PlanMsg, type RobotState, type Telemetry, type Vec2,
 } from '@fm/core';
@@ -127,6 +127,13 @@ export class Simulator {
   readonly metrics = new MarkingMetrics();
   private missionT0 = 0;
   private missionV0 = 0;
+  // site scan (decision 30)
+  scan: ScanExecutor | null = null;
+  site: SiteRect | null = null;
+  /** The field frame comes from the scanned site (not from a surveyed A/B). */
+  private frameFromSite = false;
+  private scanDirty = false;
+  private lastScanMsgT = -Infinity;
 
   /** Paint left in the tank (truth) [L]. */
   get tankL(): number {
@@ -175,6 +182,10 @@ export class Simulator {
       }
       case 'estop':
         if (this.state !== 'ESTOP') this.emit('fault', 'estop', 'Emergency stop');
+        if (this.scan) {
+          this.scan = null;
+          this.scanDirty = true;
+        }
         this.state = 'ESTOP';
         this.teleop = { v: 0, omega: 0 };
         this.shaped = { v: 0, omega: 0 };
@@ -228,6 +239,22 @@ export class Simulator {
           this.emit('warn', 'field.rejected', 'Field could not be built');
         }
         return;
+      case 'site.scan':
+        if (cmd.action === 'start') {
+          if (this.state !== 'IDLE') return;
+          if (!this.rtkOk()) return this.emit('warn', 'scan.no_rtk', 'Wait for RTK FIXED before scanning');
+          const s = this.config.scan;
+          this.scan = new ScanExecutor({
+            speed: s.speed, turnRate: s.turnRate, followOmega: s.followOmega, ahead: s.aheadM, side: s.sideM,
+            aMax: this.config.limits.aMax, maxDistance: s.maxDistanceM,
+          });
+          this.site = null;
+          this.teleop = { v: 0, omega: 0 };
+          this.state = 'SCANNING';
+          this.scanDirty = true;
+          this.emit('info', 'scan.started', 'Scanning the grass area');
+        } else if (this.state === 'SCANNING') this.stopScan('scan.stopped', 'Scan stopped');
+        return;
       case 'origin.set': {
         if (this.state !== 'IDLE' && this.state !== 'PLANNED' && this.state !== 'DONE') return;
         const here = cmd.at ?? (() => {
@@ -244,6 +271,7 @@ export class Simulator {
           }
           this.frame = fieldFrameFromAB(A, B);
           this.originSet = true;
+          this.frameFromSite = false;
           this.onFieldChange();
           this.emit('info', 'origin.set', 'Field origin set from A and B');
         } else this.emit('info', `origin.${cmd.point}`, `Point ${cmd.point} saved`);
@@ -406,6 +434,9 @@ export class Simulator {
     if (active && this.rtkBadSince !== null && this.t - this.rtkBadSince > this.config.safety.rtkLossS) {
       this.enterFault('fault.rtk_lost', 'RTK lost — spray cut, robot stopped', true);
     }
+    if (this.state === 'SCANNING' && this.rtkBadSince !== null && this.t - this.rtkBadSince > this.config.safety.rtkLossS) {
+      this.stopScan('fault.rtk_lost', 'RTK lost — scan stopped', 'fault');
+    }
     if (active && !this.insideFence()) this.enterFault('fault.geofence', 'Outside the virtual fence — stopped');
     if (this.state === 'MARKING' && this.exec && Math.abs(this.exec.crossTrack) > 0.15) {
       this.enterFault('fault.cross_track', 'Off the line by more than 15 cm');
@@ -420,6 +451,10 @@ export class Simulator {
 
   /** The link watchdog (spec ch. 12) expired: in manual driving the robot stops. */
   watchdogTrip(): void {
+    if (this.state === 'SCANNING') {
+      this.stopScan('watchdog', 'No message from the app — scan stopped', 'warn');
+      return;
+    }
     if (this.state === 'MARKING' || this.state === 'READY') {
       this.enterFault('fault.watchdog', 'No heartbeat from the app — stopped');
       return;
@@ -543,6 +578,7 @@ export class Simulator {
 
   private onFieldChange(): void {
     if (this.state === 'PLANNED') this.state = 'IDLE';
+    this.placeFieldInSite();
     this.plan = null;
     this.planDirty = true;
   }
@@ -562,6 +598,15 @@ export class Simulator {
     if (this.state === 'READY' && this.pressureMeas >= 0.8 * c.pump.setPressureBar) {
       this.state = 'MARKING';
       this.emit('info', 'mission.marking', 'Marking');
+    }
+    if (this.state === 'SCANNING' && this.scan) {
+      const p = this.localize();
+      const act = this.scan.step(p, this.odomVel.v, { front: this.grassAt(c.scan.aheadM, 0), right: this.grassAt(0, -c.scan.sideM) }, dtc);
+      this.shaped = { v: rampTo(this.shaped.v, act.v, c.limits.aMax * dtc), omega: rampTo(this.shaped.omega, act.omega, c.limits.alphaMax * dtc) };
+      const w = wheelsFromTwist(this.shaped.v, this.shaped.omega, c.robot.trackWidth);
+      this.wheelCmd = { L: w.vL, R: w.vR };
+      if (this.scan.done) this.finishScan();
+      return;
     }
     if (this.state === 'MARKING' && this.exec) {
       const fp = this.fieldPose();
@@ -703,6 +748,61 @@ export class Simulator {
     this.pressureMeas = Math.max(0, this.paint.pressureBar + this.rng.normal() * PRESSURE_NOISE);
   }
 
+  /**
+   * Grass detector at a body point (sensor model, simulation): true over the hidden site rectangle.
+   * Within edgeNoiseM of the edge the reading is random.
+   */
+  private grassAt(bx: number, by: number): boolean {
+    const st = this.config.sim.site;
+    const p = bodyToWorld(this.truth, { x: bx, y: by });
+    const c = Math.cos(st.heading);
+    const s = Math.sin(st.heading);
+    const dx = p.x - st.x;
+    const dy = p.y - st.y;
+    const u = c * dx + s * dy;
+    const v = -s * dx + c * dy;
+    const d = Math.min(u, st.length - u, v, st.width - v); // > 0 inside
+    if (Math.abs(d) < st.edgeNoiseM) return this.rng.next() < 0.5 + d / (2 * st.edgeNoiseM);
+    return d > 0;
+  }
+
+  private stopScan(code: string, message: string, level: EventMsg['level'] = 'info'): void {
+    this.scan = null;
+    this.state = 'IDLE';
+    this.scanDirty = true;
+    this.emit(level, code, message);
+  }
+
+  private finishScan(): void {
+    const sc = this.scan!;
+    this.state = 'IDLE';
+    this.scanDirty = true;
+    if (sc.phase === 'DONE' && sc.result) {
+      this.site = sc.result;
+      this.frameFromSite = true;
+      this.placeFieldInSite();
+      this.onFieldChange();
+      this.emit('info', 'scan.done', 'Grass area measured', { length: sc.result.length, width: sc.result.width });
+    } else this.emit('warn', 'scan.failed', 'Scan failed — the edge was not closed');
+    this.scan = null;
+  }
+
+  /** Centre the loaded field in the scanned site (when the frame comes from the scan). */
+  private placeFieldInSite(): void {
+    if (!this.site || !this.frameFromSite || !this.field) return;
+    this.frame = frameInSite(this.site, this.field.length, this.field.width);
+    this.originSet = true;
+  }
+
+  /** Scan progress: on change, and once a second while scanning. */
+  scanMessage(): ScanMsg | null {
+    const live = this.state === 'SCANNING' && this.t - this.lastScanMsgT >= 1;
+    if (!this.scanDirty && !live) return null;
+    this.scanDirty = false;
+    this.lastScanMsgT = this.t;
+    return { type: 'scan', t: this.t, active: this.state === 'SCANNING', boundary: this.scan ? [...this.scan.boundary] : [], site: this.site };
+  }
+
   // ------------------------------------------------------------------ output
   telemetry(): Telemetry {
     const c = this.config;
@@ -727,6 +827,9 @@ export class Simulator {
           }
         : undefined,
       frame: { A: { ...this.frame.A }, alpha: this.frame.alpha, set: this.originSet },
+      scan: this.state === 'SCANNING' && this.scan
+        ? { phase: this.scan.phase, distance: this.scan.distance, corners: this.scan.corners, points: this.scan.boundary.length }
+        : undefined,
       pose: { x: nozzle.x, y: nozzle.y, theta: est.theta, u: f.x, v: f.y },
       ekf: { ...this.ekf.status },
       vel: { ...this.odomVel },

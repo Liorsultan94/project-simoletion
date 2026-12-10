@@ -1,10 +1,10 @@
 import { useApp } from './index';
-import { useCurrentField } from './field';
+import { useActiveField } from './field';
 
-export const STEPS = ['field', 'dims', 'origin', 'plan', 'mark', 'results'] as const;
+export const STEPS = ['scan', 'field', 'plan', 'mark', 'results'] as const;
 export type Step = (typeof STEPS)[number];
 
-export type ActionKind = 'goField' | 'goOrigin' | 'plan' | 'start' | 'pause' | 'resume' | 'results' | 'reset';
+export type ActionKind = 'scan' | 'stopScan' | 'goField' | 'plan' | 'start' | 'pause' | 'resume' | 'results' | 'reset';
 
 export interface MissionView {
   done: Record<Step, boolean>;
@@ -18,21 +18,21 @@ export interface MissionView {
 
 /** Where the job stands, and the one thing to do next. */
 export function useMission(): MissionView {
-  const field = useCurrentField();
+  const field = useActiveField();
+  const site = useApp((s) => s.site);
   const tel = useApp((s) => s.telemetry);
   const estop = useApp((s) => s.estopLatched);
   const connected = useApp((s) => s.transport.kind !== 'none');
   const state = tel?.state;
 
-  // A/B and the plan come from the robot
-  const originSet = tel?.frame?.set === true;
+  // the field's place and the plan come from the robot
+  const placed = tel?.frame?.set === true;
   const planned = state !== undefined && ['PLANNED', 'READY', 'MARKING', 'PAUSED', 'DONE', 'FAULT'].includes(state);
   const marked = state === 'DONE';
 
   const done: Record<Step, boolean> = {
-    field: true,
-    dims: field !== null,
-    origin: field !== null && originSet,
+    scan: site !== null,
+    field: site !== null && field !== null && placed,
     plan: field !== null && planned,
     mark: marked,
     results: false,
@@ -44,12 +44,15 @@ export function useMission(): MissionView {
   if (estop) action = 'reset';
   else if (state === 'MARKING') action = 'pause';
   else if (state === 'PAUSED' || state === 'FAULT') action = 'resume';
-  else if (current === 'field' || current === 'dims') action = 'goField';
-  else if (current === 'origin') action = 'goOrigin';
+  else if (state === 'SCANNING') action = 'stopScan';
+  else if (current === 'scan') action = 'scan';
+  else if (current === 'field') action = 'goField';
   else if (current === 'plan') action = 'plan';
   else if (current === 'mark') action = 'start';
   else action = 'results';
 
-  const needsLink = action === 'plan' || action === 'start' || action === 'pause' || action === 'resume';
-  return { done, current, index, action, enabled: !needsLink || connected };
+  const needsLink = action === 'scan' || action === 'stopScan' || action === 'plan' || action === 'start' || action === 'pause' || action === 'resume';
+  // the scan steers by RTK: wait for FIXED
+  const rtkReady = action !== 'scan' || tel?.gnss.fix === 2;
+  return { done, current, index, action, enabled: (!needsLink || connected) && rtkReady };
 }

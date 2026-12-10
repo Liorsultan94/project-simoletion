@@ -1,14 +1,14 @@
 import { create } from 'zustand';
 import {
-  applyConfigPatch, buildCustomField, buildField, checkParams, FIELD_DEFAULTS, GRASS_TEMPLATES, parseConfig, type Command, type Config, type DeepPartial,
-  type EventMsg, type FieldFrame, type FieldTemplateId, type GrassTemplateId, type MissionPlan, type Pose, type Telemetry,
+  applyConfigPatch, checkParams, FIELD_DEFAULTS, GRASS_TEMPLATES, parseConfig, type Command, type Config, type DeepPartial,
+  type EventMsg, type FieldFrame, type FieldTemplateId, type GrassTemplateId, type MissionPlan, type Pose, type SiteRect, type Telemetry, type Vec2,
 } from '@fm/core';
 import defaultConfigJson from '../../../../config/default.json';
 import { deepMergeLoose } from './merge';
 import type { Transport } from '../transport/Transport';
 import { NullTransport } from '../transport/NullTransport';
 import { SimTransport } from '../transport/SimTransport';
-import { tk } from '../i18n';
+import { t, tk } from '../i18n';
 import { paintLayer } from '../canvas/paintLayer';
 import type { MissionResults } from '@fm/sim';
 
@@ -75,7 +75,6 @@ interface AppState {
   /** Start the in-browser simulator (spec ch. 2) and stream its telemetry into the store. */
   connectSim(): void;
   disconnect(): void;
-  /** Faults injected into the simulator (Sim panel). */
   /** Simulation speed (sim link only): the app shows the robot working at ×1..×20. */
   setSpeed(x: number): void;
   /** Results of the last finished mission (simulation, spec ch. 17). */
@@ -84,8 +83,15 @@ interface AppState {
   plan: MissionPlan | null;
   /** Send the selected field to the robot (on connect and whenever it changes). */
   syncField(): void;
-  /** Simulation quick set-up: survey A at the world origin and B along +x, |AB| = field length. */
-  quickOrigin(): void;
+  /** The grass area measured by the robot's scan (decision 30), world ENU; null until scanned. */
+  site: SiteRect | null;
+  /** Edge points found by the scan so far (world). */
+  scanBoundary: Vec2[];
+  startScan(): void;
+  stopScan(): void;
+  /** The user picked the field for the scanned area: send it to the robot. */
+  fieldConfirmed: boolean;
+  confirmField(): void;
   /** Bumped when sprayed paint arrives (see canvas/paintLayer). */
   paintVersion: number;
   simPlaying: boolean;
@@ -234,6 +240,14 @@ export const useApp = create<AppState>((set, get) => ({
         set(patch);
       }),
       tr.on('plan', (m) => set({ plan: m.plan })),
+      tr.on('scan', (m) => {
+        const had = get().site;
+        set({ site: m.site, scanBoundary: m.active || !m.site ? m.boundary : get().scanBoundary });
+        if (m.site && !had) {
+          fitParamsToSite(m.site, get().config.scan.marginM);
+          get().toast(t('scan.doneToast', { l: m.site.length.toFixed(1), w: m.site.width.toFixed(1) }), 'ok');
+        }
+      }),
       tr.on('paint.tiles', (m) => {
         paintLayer.apply(m);
         set({ paintVersion: paintLayer.version });
@@ -255,7 +269,7 @@ export const useApp = create<AppState>((set, get) => ({
       tr.close();
     };
     paintLayer.clear();
-    set({ transport: tr, telemetry: null, trail: [], simPlaying: true, paintVersion: paintLayer.version });
+    set({ transport: tr, telemetry: null, trail: [], simPlaying: true, paintVersion: paintLayer.version, site: null, scanBoundary: [], fieldConfirmed: false, plan: null });
     void tr.connect().then(() => {
       tr.send({ type: 'hello', client: 'app', protocol: 1 });
       get().syncField();
@@ -269,7 +283,8 @@ export const useApp = create<AppState>((set, get) => ({
   },
   syncField: () => {
     const s = get();
-    if (s.transport.kind === 'none') return;
+    // no field on the robot until the area is scanned and the user has picked one (decision 30)
+    if (s.transport.kind === 'none' || !s.site || !s.fieldConfirmed) return;
     const tpl = s.fieldTemplate;
     if (tpl === 'custom') {
       if (s.customJson) s.send({ type: 'field.import', format: 'json', data: s.customJson });
@@ -278,18 +293,14 @@ export const useApp = create<AppState>((set, get) => ({
     if (checkParams(tpl, s.fieldParams[tpl]).length > 0) return;
     s.send({ type: 'field.load', template: tpl, params: s.fieldParams[tpl] });
   },
-  quickOrigin: () => {
-    const s = get();
-    let len = 40;
-    try {
-      const tpl = s.fieldTemplate;
-      if (tpl !== 'custom') len = buildField(tpl, s.fieldParams[tpl]).length;
-      else if (s.customJson) len = Math.max(5, buildCustomField(JSON.parse(s.customJson)).length);
-    } catch {
-      /* keep the default */
-    }
-    s.send({ type: 'origin.set', point: 'A', at: { x: 0, y: 0 } });
-    s.send({ type: 'origin.set', point: 'B', at: { x: len, y: 0 } });
+  site: null,
+  scanBoundary: [],
+  startScan: () => get().send({ type: 'site.scan', action: 'start' }),
+  stopScan: () => get().send({ type: 'site.scan', action: 'stop' }),
+  fieldConfirmed: false,
+  confirmField: () => {
+    set({ fieldConfirmed: true });
+    get().syncField();
   },
   disconnect: () => {
     unlink?.();
@@ -304,8 +315,8 @@ export const useApp = create<AppState>((set, get) => ({
     if (action === 'play') set({ simPlaying: true });
     if (action === 'pause' || action === 'step') set({ simPlaying: false });
     if (action === 'reset') {
-      set({ trail: [], events: [], estopLatched: false, plan: null, results: null });
-      get().syncField(); // a new run starts with no field
+      // a new run starts with an unscanned area and no field
+      set({ trail: [], events: [], estopLatched: false, plan: null, results: null, site: null, scanBoundary: [], fieldConfirmed: false });
     }
   },
 
@@ -332,7 +343,9 @@ export const useApp = create<AppState>((set, get) => ({
     syncSoon();
   },
   resetFieldParams: (t) => {
-    set((s) => ({ fieldParams: { ...s.fieldParams, [t]: defaultParams()[t] } }));
+    const site = get().site;
+    if (site) fitParamsToSite(site, get().config.scan.marginM);
+    else set((s) => ({ fieldParams: { ...s.fieldParams, [t]: defaultParams()[t] } }));
     saveField(get());
     get().syncField();
   },
@@ -353,6 +366,30 @@ export const useApp = create<AppState>((set, get) => ({
   },
   dismissToast: (id) => set((s) => ({ toasts: s.toasts.filter((x) => x.id !== id) })),
 }));
+
+/**
+ * Size the grass templates to the scanned area less a margin on every side (decision 30). Tennis keeps
+ * its fixed court; templates whose markings no longer fit are scaled down together with the field.
+ */
+function fitParamsToSite(site: SiteRect, margin: number) {
+  const L = Math.floor(Math.max(5, site.length - 2 * margin) * 2) / 2;
+  const W = Math.floor(Math.max(5, site.width - 2 * margin) * 2) / 2;
+  const params = { ...useApp.getState().fieldParams };
+  for (const tpl of GRASS_TEMPLATES) {
+    if (tpl === 'tennis') continue;
+    const def = FIELD_DEFAULTS[tpl];
+    let p: Record<string, number> = { ...def, length: L, width: W };
+    if (checkParams(tpl, p).length > 0) {
+      const k = Math.min(L / def.length!, W / def.width!);
+      p = Object.fromEntries(Object.entries(def).map(([key, v]) => [key, key === 'lineWidth' ? v : Math.round(v * k * 100) / 100]));
+      p.length = L;
+      p.width = W;
+    }
+    params[tpl] = p;
+  }
+  useApp.setState({ fieldParams: params });
+  saveField(useApp.getState());
+}
 
 /** Typing in a dimension sends the field once the typing stops. */
 let syncTimer: ReturnType<typeof setTimeout> | undefined;

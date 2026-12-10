@@ -1,6 +1,6 @@
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useApp } from '../store';
-import { useCurrentField } from '../store/field';
+import { useActiveField } from '../store/field';
 import { t } from '../i18n';
 import { Icon } from '../components/Icon';
 import { TelemetryStrip } from '../components/TelemetryStrip';
@@ -14,7 +14,7 @@ import { BottomSheet } from '../components/BottomSheet';
 import { useWide } from '../hooks/useMedia';
 import { zoomAt, type Camera } from '../canvas/camera';
 import { paintLayer } from '../canvas/paintLayer';
-import { fitCamera, renderScene, type Layers, type Viewport } from '../canvas/scene2d';
+import { fitCamera, fitPoints, renderScene, type Layers, type Viewport } from '../canvas/scene2d';
 import { drawOverlay } from '../canvas/overlay';
 
 const Stadium3D = lazy(() => import('../three/Stadium3D'));
@@ -63,7 +63,10 @@ export function MapScreen() {
   const plan = useApp((s) => s.plan);
   const planIndex = tel?.mission && tel.state !== 'DONE' ? tel.mission.itemIndex : tel?.state === 'DONE' ? 1e9 : -1;
   const paintVersion = useApp((s) => s.paintVersion);
-  const field = useCurrentField();
+  const field = useActiveField();
+  const site = useApp((s) => s.site);
+  const scanBoundary = useApp((s) => s.scanBoundary);
+  const scanning = tel?.state === 'SCANNING';
   const wide = useWide();
   const [sel, setSel] = useState<string | null>(null);
   const highlight = useMemo(() => {
@@ -102,19 +105,21 @@ export function MapScreen() {
       if (!c || !ctx || vpRef.current.w === 0) return;
       renderScene(ctx, camRef.current, vpRef.current, {
         field, frame: fieldFrame, robot: pose, truth: tel?.truth ?? null, trail, paint: paintLayer, plan, planIndex, sigma: tel?.ekf ? Math.max(tel.ekf.sigmaX, tel.ekf.sigmaY) : undefined, look, layers, highlight,
+        scan: { boundary: scanBoundary, site, active: scanning },
       });
       drawOverlay(ctx, camRef.current, vpRef.current);
     });
-  }, [field, fieldFrame, layers, highlight, trail, plan, planIndex, tel?.ekf?.sigmaX, paintVersion, pose.x, pose.y, pose.theta, tel?.truth, look.state, look.tank, config]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [field, fieldFrame, layers, highlight, trail, plan, planIndex, site, scanBoundary, scanning, tel?.ekf?.sigmaX, paintVersion, pose.x, pose.y, pose.theta, tel?.truth, look.state, look.tank, config]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const fit = useCallback(() => {
-    if (!field) {
-      camRef.current = { cx: pose.x, cy: pose.y, scale: 60 };
-      return;
-    }
     const narrow = vpRef.current.w < 600;
-    camRef.current = fitCamera(field, fieldFrame, vpRef.current, narrow ? { top: 64, bottom: 200, side: 56 } : { top: 60, bottom: 24, side: 64 });
-  }, [field, fieldFrame, pose.x, pose.y]);
+    const pad = narrow ? { top: 64, bottom: 200, side: 56 } : { top: 60, bottom: 24, side: 64 };
+    if (field) camRef.current = fitCamera(field, fieldFrame, vpRef.current, pad);
+    else if (site) camRef.current = fitPoints(site.corners, vpRef.current, pad, 0);
+    else camRef.current = fitPoints([...scanBoundary, pose], vpRef.current, pad, 24);
+  }, [field, fieldFrame, site, scanBoundary, pose.x, pose.y]);
+  /** What the camera was last fitted to: the field, the scanned site, or the area being scanned. */
+  const fitKey = field ?? site ?? null;
 
   // resize
   useEffect(() => {
@@ -133,25 +138,26 @@ export function MapScreen() {
       } else if (vpRef.current.w === r.width && vpRef.current.h === r.height) return;
       const first = vpRef.current.w === 0;
       vpRef.current = { w: r.width, h: r.height, dpr };
-      if (first || fitted.current !== field) {
+      if (first || fitted.current !== fitKey) {
         fit();
-        fitted.current = field;
+        fitted.current = fitKey;
       }
       draw();
     });
     ro.observe(c);
     return () => ro.disconnect();
-  }, [draw, fit, field, view]);
+  }, [draw, fit, fitKey, view]);
 
   // refit when another field is chosen
   useEffect(() => {
-    if (vpRef.current.w > 0 && fitted.current !== field) {
+    // while scanning an unknown area the view grows with the edge found so far
+    if (vpRef.current.w > 0 && (fitted.current !== fitKey || (scanning && !fitKey && !follow))) {
       fit();
-      fitted.current = field;
+      fitted.current = fitKey;
     }
     if (follow) camRef.current = { ...camRef.current, cx: pose.x, cy: pose.y };
     draw();
-  }, [draw, fit, field, follow, pose.x, pose.y]);
+  }, [draw, fit, fitKey, follow, scanning, pose.x, pose.y]);
 
   // pan / pinch / wheel
   useEffect(() => {

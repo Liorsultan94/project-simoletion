@@ -75,7 +75,17 @@
     "timeScale": 1,
     "calibErrorR": 0.005,
     "calibErrorB": 0.005,
-    "rtkFixAfterS": 5
+    "rtkFixAfterS": 5,
+    "site": { "x": -4, "y": -3, "heading": 0.04, "length": 48, "width": 27, "edgeNoiseM": 0.02 }
+  },
+  "scan": {
+    "speed": 0.35,
+    "turnRate": 0.5,
+    "followOmega": 0.3,
+    "aheadM": 0.8,
+    "sideM": 0.6,
+    "marginM": 1.5,
+    "maxDistanceM": 1500
   },
   "field": {
     "template": "futsal",

@@ -89,6 +89,11 @@ export const configSchema = z.object({
     calibErrorR: z.number(),
     calibErrorB: z.number(),
     rtkFixAfterS: nonneg,
+    /** Hidden grass area the robot has to find (truth, decision 30): corner, heading, size. */
+    site: z.object({ x: z.number(), y: z.number(), heading: z.number(), length: pos, width: pos, edgeNoiseM: nonneg }),
+  }),
+  scan: z.object({
+    speed: pos, turnRate: pos, followOmega: pos, aheadM: pos, sideM: pos, marginM: nonneg, maxDistanceM: pos,
   }),
   field: z.object({
     template: z.enum(['futsal', 'soccer', 'tennis', 'americanFootball', 'rugby', 'custom']),
