@@ -1,6 +1,6 @@
 import {
   applyConfigPatch, bodyToWorld, buildCustomField, buildField, enuToLatLon, fieldFrameFromAB, MissionExecutor,
-  mulberry32, planMission, worldToField, wrapAngle,
+  mulberry32, planMission, PoseEKF, worldToField, wrapAngle,
   type FieldDef, type MissionPlan,
   type Command, type Config, type EventMsg, type FieldFrame, type GnssFix, type Pose, type Rng,
   type PaintTiles, type PlanMsg, type RobotState, type Telemetry, type Vec2,
@@ -33,6 +33,8 @@ export interface SimInit {
   /** Truth start pose of the nozzle (decision 9: parked near A). */
   start?: Pose;
   frame?: FieldFrame;
+  /** What the planner and controller steer by: the EKF (default, M6) or the truth (M5 tests). */
+  localization?: 'ekf' | 'truth';
 }
 
 type Side = 'L' | 'R';
@@ -88,6 +90,17 @@ export class Simulator {
   private wheelCmd: PerWheel = { L: 0, R: 0 };
   private encCounts: PerWheel = { L: 0, R: 0 };
   private odom: Pose;
+  /** Pose EKF (spec ch. 8): the robot's position for the planner and controller (M6). */
+  readonly ekf: PoseEKF;
+  private readonly useTruth: boolean;
+  /** Wheel odometry alone (encoders with the nominal R and b). */
+  get odometry(): Pose {
+    return { ...this.odom };
+  }
+  private gyroBias: number;
+  private prevTruthTheta: number;
+  /** GNSS fixes on their way through the receiver's latency. */
+  private gnssQueue: { due: number; tMeas: number; x: number; y: number; hAcc: number }[] = [];
   private odomVel = { v: 0, omega: 0, vL: 0, vR: 0 };
   private gnss: { fix: GnssFix; x: number; y: number; numSV: number } = { fix: 0, x: 0, y: 0, numSV: 0 };
   private voltMeas: number;
@@ -129,6 +142,14 @@ export class Simulator {
     const start = init.start ?? DEFAULT_START;
     this.truth = { ...start };
     this.odom = { ...start };
+    const c0 = init.config;
+    this.useTruth = init.localization === 'truth';
+    this.ekf = new PoseEKF(start, {
+      sigmaV: c0.ekf.sigmaV, sigmaOmega: c0.ekf.sigmaOmega, historyS: c0.ekf.historyS, gate: c0.ekf.mahalanobisGate,
+      antenna: c0.robot.antennaOffset,
+    });
+    this.gyroBias = c0.imu.gyroBias;
+    this.prevTruthTheta = start.theta;
     this.Rtrue = init.config.robot.wheelRadius * (1 + init.config.sim.calibErrorR);
     this.btrue = init.config.robot.trackWidth * (1 + init.config.sim.calibErrorB);
     this.paint = new PaintHardware(() => this.config);
@@ -403,11 +424,11 @@ export class Simulator {
   }
 
   /**
-   * Where the robot software thinks the nozzle is (world frame). M5 (spec ch. 19) runs the planner
-   * and controller on the true pose, as a perfect localisation sensor; M6 replaces this with the EKF.
+   * Where the robot software thinks the nozzle is (world frame): the EKF (M6). In M5 this returned
+   * the true pose (decision 20).
    */
   private localize(): Pose {
-    return { ...this.truth };
+    return this.useTruth ? { ...this.truth } : { ...this.ekf.x };
   }
 
   /** Localised pose in the field frame. */
@@ -542,6 +563,17 @@ export class Simulator {
     const vR = ds.R / dte;
     const tw = twistFromWheels(vL, vR, c.robot.trackWidth);
     this.odomVel = { v: tw.v, omega: tw.omega, vL, vR };
+    // gyro (spec ch. 5): true rate + slowly wandering bias + noise
+    const trueRate = wrapAngle(this.truth.theta - this.prevTruthTheta) / dte;
+    this.prevTruthTheta = this.truth.theta;
+    this.gyroBias += c.imu.biasWalk * Math.sqrt(dte) * this.rng.normal();
+    const gyro = trueRate + this.gyroBias + c.imu.gyroNoise * this.rng.normal();
+    this.ekf.predict(this.t, tw.v, gyro, dte, ds.L === 0 && ds.R === 0);
+    // GNSS fixes that have come out of the receiver by now
+    while (this.gnssQueue.length && this.gnssQueue[0]!.due <= this.t) {
+      const m = this.gnssQueue.shift()!;
+      this.ekf.update(m.tMeas, { x: m.x, y: m.y }, m.hAcc);
+    }
   }
 
   /** GNSS fix (10 Hz) and the battery voltage sensor. */
@@ -560,6 +592,7 @@ export class Simulator {
     this.gnss = fix === 0
       ? { fix, x: 0, y: 0, numSV: 4 }
       : { fix, x: ant.x + nx * sigma, y: ant.y + ny * sigma, numSV: fix === 2 ? 19 : 12 };
+    if (fix > 0) this.gnssQueue.push({ due: this.t + c.gnss.latencyS, tMeas: this.t, x: this.gnss.x, y: this.gnss.y, hAcc: sigma });
     this.voltMeas = ocvFromSoc(c, this.soc) + nv * VOLT_NOISE;
     this.pressureMeas = Math.max(0, this.paint.pressureBar + this.rng.normal() * PRESSURE_NOISE);
   }
@@ -567,7 +600,8 @@ export class Simulator {
   // ------------------------------------------------------------------ output
   telemetry(): Telemetry {
     const c = this.config;
-    const nozzle = bodyToWorld(this.odom, c.robot.nozzleOffset);
+    const est = this.ekf.x;
+    const nozzle = bodyToWorld(est, c.robot.nozzleOffset);
     const f = worldToField(this.frame, nozzle);
     const ll = enuToLatLon({ x: this.gnss.x, y: this.gnss.y }, c.gnss.base);
     const hAcc = this.gnss.fix === 2 ? c.gnss.sigmaFixed : this.gnss.fix === 1 ? c.gnss.sigmaFloat : 99;
@@ -587,7 +621,8 @@ export class Simulator {
           }
         : undefined,
       frame: { A: { ...this.frame.A }, alpha: this.frame.alpha, set: this.originSet },
-      pose: { x: nozzle.x, y: nozzle.y, theta: this.odom.theta, u: f.x, v: f.y },
+      pose: { x: nozzle.x, y: nozzle.y, theta: est.theta, u: f.x, v: f.y },
+      ekf: { ...this.ekf.status },
       vel: { ...this.odomVel },
       gnss: { fix: this.gnss.fix, hAcc, numSV: this.gnss.numSV, lat: this.gnss.fix ? ll.lat : 0, lon: this.gnss.fix ? ll.lon : 0 },
       paint: {

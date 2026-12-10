@@ -100,11 +100,11 @@ export function MapScreen() {
       const ctx = c?.getContext('2d');
       if (!c || !ctx || vpRef.current.w === 0) return;
       renderScene(ctx, camRef.current, vpRef.current, {
-        field, frame: fieldFrame, robot: pose, truth: tel?.truth ?? null, trail, paint: paintLayer, plan, planIndex, look, layers, highlight,
+        field, frame: fieldFrame, robot: pose, truth: tel?.truth ?? null, trail, paint: paintLayer, plan, planIndex, sigma: tel?.ekf ? Math.max(tel.ekf.sigmaX, tel.ekf.sigmaY) : undefined, look, layers, highlight,
       });
       drawOverlay(ctx, camRef.current, vpRef.current);
     });
-  }, [field, fieldFrame, layers, highlight, trail, plan, planIndex, paintVersion, pose.x, pose.y, pose.theta, tel?.truth, look.state, look.tank, config]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [field, fieldFrame, layers, highlight, trail, plan, planIndex, tel?.ekf?.sigmaX, paintVersion, pose.x, pose.y, pose.theta, tel?.truth, look.state, look.tank, config]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const fit = useCallback(() => {
     if (!field) {

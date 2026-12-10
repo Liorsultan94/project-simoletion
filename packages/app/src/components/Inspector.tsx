@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import type { Telemetry } from '@fm/core';
 import { useApp } from '../store';
 import { Icon } from './Icon';
 import { t, tk } from '../i18n';
@@ -115,7 +116,8 @@ export function Inspector() {
           ))}
         </dl>
       )}
-      {tab === 'ekf' && <p className="pempty">{t('insp.ekf.soon')}</p>}
+      {tab === 'ekf' && !tel?.ekf && <p className="pempty">{t('insp.ekf.soon')}</p>}
+      {tab === 'ekf' && tel?.ekf && <EkfRows tel={tel} />}
       {tab === 'faults' &&
         (faults.length === 0 ? (
           <p className="pempty">{t('insp.faults.none')}</p>
@@ -163,5 +165,31 @@ export function EventsPanel() {
         </ul>
       )}
     </section>
+  );
+}
+
+/** EKF health (spec ch. 8): uncertainty, the last GNSS innovation, gate decisions; in simulation also the true error. */
+function EkfRows({ tel }: { tel: Telemetry }) {
+  const e = tel.ekf!;
+  const err = tel.truth ? Math.hypot(tel.pose.x - tel.truth.x, tel.pose.y - tel.truth.y) : null;
+  const rows: [string, string, string?][] = [
+    [t('insp.ekf.sigmaPos'), `±${(Math.max(e.sigmaX, e.sigmaY) * 100).toFixed(1)} cm`],
+    [t('insp.ekf.sigmaTheta'), `±${((e.sigmaTheta * 180) / Math.PI).toFixed(2)}°`],
+    [t('insp.ekf.innov'), `${(e.innov * 100).toFixed(1)} cm · d² ${e.d2.toFixed(2)}`],
+    [t('insp.ekf.fixes'), `${e.accepted} / ${e.rejected}`],
+    [t('insp.ekf.heading'), e.headingInit ? t('insp.ekf.headingOk') : t('insp.ekf.headingWait'), e.headingInit ? 'ok' : 'warn'],
+  ];
+  if (err !== null) rows.push([t('insp.ekf.truthErr'), `${(err * 100).toFixed(1)} cm`, err < 0.02 ? 'ok' : 'warn']);
+  return (
+    <dl className="prows" data-testid="ekf-rows">
+      {rows.map(([k, v, tone]) => (
+        <div key={k}>
+          <dt>{k}</dt>
+          <dd className={`num ${tone ?? ''}`} dir="ltr">
+            {v}
+          </dd>
+        </div>
+      ))}
+    </dl>
   );
 }

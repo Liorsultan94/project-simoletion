@@ -29,3 +29,6 @@ or silent. Config keys added beyond appendix C are marked **(new key)**.
 | 20 | Localisation in M5 | As the spec's M5 asks, planner and controller use the true pose as a perfect position sensor (`Simulator.localize()`); M6 swaps in the EKF behind the same call. Telemetry `pose` stays odometry until then. |
 | 21 | Resume after a pause | The robot drives back to a lead-in before the point where paint stopped (close delay counted in), aligns, and opens the valve 1 cm before that point, so the line has no gap and no second coat. |
 | 22 | Quick A/B in simulation | `origin.set` takes an optional `at` world point (simulation only), so the Sim panel can survey A and B without driving. |
+| 23 | EKF process noise | σv, σω are used as noise densities (Q grows with Δt: σ²·Δt), not the per-step (σ·Δt)² written in ch. 8; with the latter the heading variance stops growing and the filter cannot follow the slowly wandering gyro bias (M6 coverage fell below 95%). |
+| 24 | Gyro bias | Learned while both encoders read no counts for 0.3 s (zero-velocity update); while parked the heading is held. |
+| 25 | GNSS latency in simulation | Fixes reach the EKF `gnss.latencyS` after they were measured; the EKF applies them at the measurement time from its 0.5 s history (ch. 8). |

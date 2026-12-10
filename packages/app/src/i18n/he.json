@@ -512,5 +512,13 @@
   "results.metric.paint": "צבע שנצרך",
   "results.est": "הערכה: {v}",
   "results.done": "המשימה הושלמה: {len} מ׳ קווים",
-  "results.empty": "עוד לא הושלמה משימה. תכננו והתחילו סימון במסך המפה — כשהמשימה תסתיים, יופיעו כאן המדדים."
+  "results.empty": "עוד לא הושלמה משימה. תכננו והתחילו סימון במסך המפה — כשהמשימה תסתיים, יופיעו כאן המדדים.",
+  "insp.ekf.sigmaPos": "אי-ודאות מיקום (1σ)",
+  "insp.ekf.sigmaTheta": "אי-ודאות כיוון (1σ)",
+  "insp.ekf.innov": "סטיית GNSS אחרונה",
+  "insp.ekf.fixes": "מדידות שהתקבלו / נדחו",
+  "insp.ekf.heading": "כיוון התחלתי",
+  "insp.ekf.headingOk": "אותחל",
+  "insp.ekf.headingWait": "ממתין ל-2 מ׳ נסיעה ישרה",
+  "insp.ekf.truthErr": "שגיאה מול האמת (סימולציה)"
 }

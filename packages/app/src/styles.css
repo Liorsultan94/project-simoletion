@@ -775,3 +775,5 @@ main.screen > :not(.estop-banner) { animation: enter 0.24s ease both; }
 .metric.bad .val { color: var(--amber, #d97706); }
 .metric .badge { justify-self: start; }
 .results-map .mini-map { height: min(56vh, 520px); }
+.prows dd.ok { color: var(--green); }
+.prows dd.warn { color: var(--amber, #d97706); }

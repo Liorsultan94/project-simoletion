@@ -16,8 +16,8 @@ function opts(c: Config) {
 }
 
 /** Run a whole mission to DONE (or a time limit) and return the simulator. */
-function runMission(c: Config, template: 'futsal' | 'tennis', limitS = 1500) {
-  const sim = new Simulator({ config: c, start: { x: -1, y: -1, theta: 0 }, frame: FRAME });
+function runMission(c: Config, template: 'futsal' | 'tennis', localization: 'truth' | 'ekf' = 'truth', limitS = 1500) {
+  const sim = new Simulator({ config: c, start: { x: -1, y: -1, theta: 0 }, frame: FRAME, localization });
   sim.runFor(0.6);
   sim.handle({ type: 'field.load', template });
   sim.runFor(6); // RTK FIXED
@@ -98,7 +98,7 @@ describe('path projection', () => {
 describe('controller (spec ch. 11.2)', () => {
   it('pulls a 10 cm start offset onto a straight line within 1.5 m, overshoot ≤ 2 cm', () => {
     const c = cfg();
-    const sim = new Simulator({ config: c, start: { x: -0.6, y: 0.1, theta: 0 }, frame: FRAME });
+    const sim = new Simulator({ config: c, start: { x: -0.6, y: 0.1, theta: 0 }, frame: FRAME, localization: 'truth' });
     sim.runFor(6.5);
     sim.field = {
       id: 't', name: 'test', template: 'custom', params: {}, length: 20, width: 1, lineWidth: 0.08,
@@ -154,7 +154,7 @@ describe('M5 acceptance (spec ch. 19): full futsal on the true pose', () => {
 describe('mission states (spec ch. 12)', () => {
   function marking() {
     const c = cfg();
-    const sim = new Simulator({ config: c, start: { x: -1, y: -1, theta: 0 }, frame: FRAME });
+    const sim = new Simulator({ config: c, start: { x: -1, y: -1, theta: 0 }, frame: FRAME, localization: 'truth' });
     sim.runFor(0.6);
     sim.handle({ type: 'field.load', template: 'futsal' });
     sim.runFor(6);
@@ -196,15 +196,15 @@ describe('mission states (spec ch. 12)', () => {
     for (let d = 0.6; d >= -0.6; d -= 0.01) {
       const th = sim.raster.at(at.u - Math.cos(at.th) * d, at.v - Math.sin(at.th) * d);
       if (d > -0.4) minT = Math.min(minT, th);
-      if (d > 0.08) maxT = Math.max(maxT, th);
+      if (th > 1.3 * target) maxT++; // cells with a second coat
     }
     expect(minT).toBeGreaterThan(0.5 * target);
-    expect(maxT).toBeLessThan(1.6 * target);
+    expect(maxT).toBeLessThanOrEqual(3); // only the joint (≤ 3 cm) overlaps
   });
 
   it('the robot tracks its tank while marking, and an empty tank pauses the job', () => {
     const c = cfg({ paint: { initialL: 0.3 } });
-    const sim = new Simulator({ config: c, start: { x: -1, y: -1, theta: 0 }, frame: FRAME });
+    const sim = new Simulator({ config: c, start: { x: -1, y: -1, theta: 0 }, frame: FRAME, localization: 'truth' });
     sim.runFor(0.6);
     sim.handle({ type: 'field.load', template: 'futsal' });
     sim.runFor(6);
@@ -249,5 +249,41 @@ describe('mission states (spec ch. 12)', () => {
     sim.handle({ type: 'field.load', template: 'tennis' });
     expect(sim.state).toBe('IDLE');
     expect(sim.planMessage()!.plan).toBeNull();
+  });
+});
+
+describe('M6 acceptance (spec ch. 19): full futsal on the EKF, seed 42', () => {
+  const c = cfg({ sim: { seed: 42 } });
+  const sim = runMission(c, 'futsal', 'ekf');
+  const r = sim.results()!;
+
+  it('finishes the mission', () => expect(sim.state).toBe('DONE'));
+  it('RMS ≤ 2 cm, max ≤ 5 cm', () => {
+    expect(r.rms).toBeLessThan(0.02);
+    expect(r.max).toBeLessThan(0.05);
+  });
+  it('coverage ≥ 95%', () => expect(r.coverage).toBeGreaterThan(0.95));
+  it('the EKF keeps GNSS innovations small and rejects few fixes', () => {
+    const s = sim.ekf.status;
+    expect(s.accepted).toBeGreaterThan(5000);
+    expect(s.rejected / (s.accepted + s.rejected)).toBeLessThan(0.05);
+  });
+});
+
+describe('EKF (spec ch. 8)', () => {
+  it('learns the gyro bias while parked, so the heading holds still', () => {
+    const sim = new Simulator({ config: cfg({ imu: { gyroBias: 0.01 } }), start: { x: 0, y: 0, theta: 0 } });
+    sim.runFor(20);
+    expect(Math.abs(sim.ekf.x.theta)).toBeLessThan(0.01);
+    expect(sim.ekf.gyroBias).toBeCloseTo(0.01, 2);
+  });
+  it('rejects a GNSS jump (Mahalanobis gate) and keeps its position', () => {
+    const sim = new Simulator({ config: cfg(), start: { x: 0, y: 0, theta: 0 } });
+    sim.runFor(8);
+    const before = { ...sim.ekf.x };
+    const rej = sim.ekf.status.rejected;
+    expect(sim.ekf.update(sim.t, { x: before.x + 2, y: before.y }, 0.01)).toBe(false);
+    expect(sim.ekf.status.rejected).toBe(rej + 1);
+    expect(Math.hypot(sim.ekf.x.x - before.x, sim.ekf.x.y - before.y)).toBeLessThan(0.001);
   });
 });

@@ -147,14 +147,14 @@ describe('simulator', () => {
   it('odometry drifts from the truth when R and b are mis-calibrated (why RTK is needed)', () => {
     const exact = booted(cfg({ sim: { calibErrorR: 0, calibErrorB: 0 }, ground: { slipStd: 0 } }));
     hold(exact, 0.5, 0.2, 15);
-    const e1 = exact.telemetry();
-    const err1 = Math.hypot(e1.pose.x - exact.truth.x, e1.pose.y - exact.truth.y);
+    const e1 = exact.odometry;
+    const err1 = Math.hypot(e1.x - exact.truth.x, e1.y - exact.truth.y);
     expect(err1).toBeLessThan(0.005);
 
     const off = booted(cfg({ sim: { calibErrorR: 0.01, calibErrorB: 0.01 }, ground: { slipStd: 0 } }));
     hold(off, 0.5, 0.2, 15);
-    const e2 = off.telemetry();
-    const err2 = Math.hypot(e2.pose.x - off.truth.x, e2.pose.y - off.truth.y);
+    const e2 = off.odometry;
+    const err2 = Math.hypot(e2.x - off.truth.x, e2.y - off.truth.y);
     expect(err2).toBeGreaterThan(0.03);
   });
 

@@ -62,6 +62,11 @@ export interface Telemetry {
     itemIndex: number; itemCount: number; progress: number;
     crossTrack: number; paintedLen: number; etaS: number;
   };
+  /** Pose EKF health (spec ch. 8). */
+  ekf?: {
+    sigmaX: number; sigmaY: number; sigmaTheta: number;
+    innov: number; d2: number; accepted: number; rejected: number; headingInit: boolean;
+  };
   /** Field frame in use (A in world, α of AB); set = from a surveyed A/B. */
   frame?: { A: { x: number; y: number }; alpha: number; set: boolean };
   /** SIMULATION ONLY. */

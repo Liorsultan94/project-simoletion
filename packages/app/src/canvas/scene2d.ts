@@ -37,6 +37,8 @@ export interface Scene {
   /** The robot's mission plan (field frame) and the item being worked on. */
   plan?: MissionPlan | null;
   planIndex?: number;
+  /** EKF position uncertainty (1σ, m): a 2σ ring around the robot. */
+  sigma?: number;
   look: RobotLook;
   layers: Layers;
 }
@@ -539,6 +541,19 @@ export function renderScene(ctx: CanvasRenderingContext2D, cam: Camera, vp: View
   if (scene.layers.paint && scene.paint && scene.paint.tiles.size) drawPaint(ctx, scene.frame, scene.paint);
   if (scene.layers.grass && opts.lighting !== false) drawLight(ctx, vp);
   if (scene.layers.truth && scene.truth) drawRobot(ctx, cam, vp, scene.truth, scene.look, { ghost: true });
+  if (scene.layers.robot && scene.robot && scene.sigma && 2 * scene.sigma * cam.scale > 4) {
+    const px = 1 / cam.scale;
+    ctx.save();
+    ctx.beginPath();
+    ctx.arc(scene.robot.x, scene.robot.y, 2 * scene.sigma, 0, Math.PI * 2);
+    ctx.fillStyle = 'rgba(56, 189, 248, 0.14)';
+    ctx.fill();
+    ctx.strokeStyle = 'rgba(56, 189, 248, 0.85)';
+    ctx.lineWidth = 1.2 * px;
+    ctx.setLineDash([4 * px, 3 * px]);
+    ctx.stroke();
+    ctx.restore();
+  }
   if (scene.layers.robot && scene.robot) drawRobot(ctx, cam, vp, scene.robot, scene.look);
 }
 
