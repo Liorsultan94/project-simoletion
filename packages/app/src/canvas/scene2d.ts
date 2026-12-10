@@ -16,6 +16,8 @@ export interface Layers {
   furniture: boolean;
   robot: boolean;
   truth: boolean;
+  /** Path the robot drove since the last reset. */
+  path?: boolean;
 }
 
 export interface Scene {
@@ -25,6 +27,8 @@ export interface Scene {
   frame: FieldFrame;
   robot: Pose | null;
   truth?: Pose | null;
+  /** Estimated nozzle path, world metres. */
+  trail?: ReadonlyArray<Vec2> | null;
   look: RobotLook;
   layers: Layers;
 }
@@ -514,9 +518,28 @@ export function renderScene(ctx: CanvasRenderingContext2D, cam: Camera, vp: View
     if (scene.layers.plan) drawLines(ctx, cam, scene, 'plan');
     if (scene.highlight?.size) drawHighlight(ctx, cam, scene);
   }
+  if (scene.layers.path && scene.trail && scene.trail.length > 1) drawTrail(ctx, cam, scene.trail);
   if (scene.layers.grass && opts.lighting !== false) drawLight(ctx, vp);
   if (scene.layers.truth && scene.truth) drawRobot(ctx, cam, vp, scene.truth, scene.look, { ghost: true });
   if (scene.layers.robot && scene.robot) drawRobot(ctx, cam, vp, scene.robot, scene.look);
+}
+
+/** The driven path: a soft dark under-stroke and an orange line, constant width on screen. */
+function drawTrail(ctx: CanvasRenderingContext2D, cam: Camera, pts: ReadonlyArray<Vec2>): void {
+  const px = 1 / cam.scale;
+  ctx.save();
+  ctx.lineJoin = 'round';
+  ctx.lineCap = 'round';
+  ctx.beginPath();
+  ctx.moveTo(pts[0]!.x, pts[0]!.y);
+  for (let i = 1; i < pts.length; i++) ctx.lineTo(pts[i]!.x, pts[i]!.y);
+  ctx.strokeStyle = 'rgba(16, 24, 40, 0.35)';
+  ctx.lineWidth = 5 * px;
+  ctx.stroke();
+  ctx.strokeStyle = '#f59e0b';
+  ctx.lineWidth = 2.5 * px;
+  ctx.stroke();
+  ctx.restore();
 }
 
 /** Camera that frames the whole field (plus run-off) inside the viewport, leaving room for overlays. */

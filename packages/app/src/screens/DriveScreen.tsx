@@ -3,6 +3,7 @@ import { useApp } from '../store';
 import { t } from '../i18n';
 import { Icon } from '../components/Icon';
 import { Soon } from '../components/Soon';
+import { LiveMiniMap } from '../components/LiveMiniMap';
 
 /** Map a knob offset in the unit disc to (v, ω). Up = forward, right = clockwise (ω < 0). */
 export function joystickToCommand(nx: number, ny: number, vMax: number, omegaMax: number) {
@@ -28,6 +29,50 @@ function Gauge({ label, value, max, unit }: { label: string; value: number; max:
   );
 }
 
+const KEYS: Record<string, [number, number]> = {
+  ArrowUp: [0, -1], KeyW: [0, -1], ArrowDown: [0, 1], KeyS: [0, 1],
+  ArrowLeft: [-1, 0], KeyA: [-1, 0], ArrowRight: [1, 0], KeyD: [1, 0],
+};
+
+/** Arrow keys / WASD as a joystick (desktop). Returns the knob position in the unit disc. */
+function useKeyboardStick() {
+  const [down, setDown] = useState<ReadonlySet<string>>(new Set());
+  useEffect(() => {
+    const on = (e: KeyboardEvent) => {
+      if (!(e.code in KEYS) || (e.target as HTMLElement)?.closest?.('input, textarea, select')) return;
+      e.preventDefault();
+      setDown((s) => (s.has(e.code) ? s : new Set(s).add(e.code)));
+    };
+    const off = (e: KeyboardEvent) => {
+      if (!(e.code in KEYS)) return;
+      setDown((s) => {
+        const n = new Set(s);
+        n.delete(e.code);
+        return n;
+      });
+    };
+    const clear = () => setDown(new Set());
+    window.addEventListener('keydown', on);
+    window.addEventListener('keyup', off);
+    window.addEventListener('blur', clear);
+    return () => {
+      window.removeEventListener('keydown', on);
+      window.removeEventListener('keyup', off);
+      window.removeEventListener('blur', clear);
+    };
+  }, []);
+  let x = 0;
+  let y = 0;
+  for (const k of down) {
+    x += KEYS[k]![0];
+    y += KEYS[k]![1];
+  }
+  x = Math.max(-1, Math.min(1, x));
+  y = Math.max(-1, Math.min(1, y));
+  const m = Math.hypot(x, y);
+  return m > 1 ? { x: x / m, y: y / m } : { x, y };
+}
+
 export function DriveScreen() {
   const config = useApp((s) => s.config);
   const tel = useApp((s) => s.telemetry);
@@ -37,8 +82,14 @@ export function DriveScreen() {
   const allowed = tel?.state === 'IDLE';
 
   const padRef = useRef<HTMLDivElement>(null);
-  const [knob, setKnob] = useState({ x: 0, y: 0 });
-  const [active, setActive] = useState(false);
+  const [pad, setPad] = useState({ x: 0, y: 0 });
+  const [padActive, setPadActive] = useState(false);
+  const keys = useKeyboardStick();
+  const keyActive = keys.x !== 0 || keys.y !== 0;
+  const knob = padActive ? pad : keys;
+  const active = padActive || keyActive;
+  const setKnob = setPad;
+  const setActive = setPadActive;
   const cmd = joystickToCommand(knob.x, knob.y, vMax, wMax);
 
   // stream teleop at 10 Hz while the knob is held (only when the robot accepts it)
@@ -104,11 +155,17 @@ export function DriveScreen() {
         </section>
 
         <div style={{ display: 'grid', gap: 16 }}>
+          <section className="card mini-card">
+            <LiveMiniMap />
+          </section>
           <section className="card" style={{ display: 'grid', gap: 14 }}>
             <Gauge label={t('drive.v')} value={cmd.v} max={vMax} unit="m/s" />
             <Gauge label={t('drive.omega')} value={cmd.omega} max={wMax} unit="rad/s" />
             <p className="hint num" style={{ textAlign: 'start' }}>
               {t('drive.limits', { v: vMax, w: wMax })}
+            </p>
+            <p className="hint desktop-only" style={{ textAlign: 'start' }}>
+              {t('drive.keys')}
             </p>
           </section>
           <section className="card">

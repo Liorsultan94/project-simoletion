@@ -10,9 +10,19 @@ import '@fontsource/ibm-plex-sans-hebrew/latin-600.css';
 import '@fontsource/ibm-plex-sans-hebrew/latin-700.css';
 import './styles.css';
 import { App } from './App';
+import { useApp } from './store';
 
 createRoot(document.getElementById('root')!).render(
   <StrictMode>
     <App />
   </StrictMode>,
 );
+
+// The app starts linked to the in-browser simulator; `fm.link = none` in localStorage keeps it offline.
+let link: string | null = null;
+try {
+  link = localStorage.getItem('fm.link');
+} catch {
+  /* storage unavailable */
+}
+if (link !== 'none') useApp.getState().connectSim();

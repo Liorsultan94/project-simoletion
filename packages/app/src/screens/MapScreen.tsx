@@ -28,7 +28,7 @@ export function MapScreen() {
   const fitted = useRef<unknown>(null);
   const frame = useRef(0);
   const [layers, setLayers] = useState<Layers>({
-    grass: true, preview: true, plan: false, furniture: true, robot: true, truth: true,
+    grass: true, preview: true, plan: false, furniture: true, robot: true, truth: true, path: true,
   });
   const [follow, setFollow] = useState(false);
   const [crashed3d] = useState(() => {
@@ -57,6 +57,7 @@ export function MapScreen() {
   const tel = useApp((s) => s.telemetry);
   const fieldFrame = useApp((s) => s.fieldFrame);
   const parked = useApp((s) => s.parkedPose);
+  const trail = useApp((s) => s.trail);
   const field = useCurrentField();
   const wide = useWide();
   const [sel, setSel] = useState<string | null>(null);
@@ -95,11 +96,11 @@ export function MapScreen() {
       const ctx = c?.getContext('2d');
       if (!c || !ctx || vpRef.current.w === 0) return;
       renderScene(ctx, camRef.current, vpRef.current, {
-        field, frame: fieldFrame, robot: pose, truth: tel?.truth ?? null, look, layers, highlight,
+        field, frame: fieldFrame, robot: pose, truth: tel?.truth ?? null, trail, look, layers, highlight,
       });
       drawOverlay(ctx, camRef.current, vpRef.current);
     });
-  }, [field, fieldFrame, layers, highlight, pose.x, pose.y, pose.theta, tel?.truth, look.state, look.tank, config]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [field, fieldFrame, layers, highlight, trail, pose.x, pose.y, pose.theta, tel?.truth, look.state, look.tank, config]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const fit = useCallback(() => {
     if (!field) {

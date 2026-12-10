@@ -21,3 +21,5 @@ or silent. Config keys added beyond appendix C are marked **(new key)**.
 | 13 | Visual-only data | Templates also carry a mowing pattern and field furniture (goals, net, posts, flags) used only for rendering; the planner ignores them. |
 | 14 | Graphics | Realistic top-down 2D map (operational view) plus a Three.js 3D stadium view (spec's optional M9 3D, brought forward at the owner's request). |
 | – | Paint raster extent | Field + `paint.rasterMarginM` **(new key, 2 m)** on every side (44×24 m for futsal, as in ch. 6.3). |
+| 15 | Link at start-up | The app starts linked to the in-browser simulator (SimTransport); `fm.link = none` in localStorage keeps it offline. If the browser refuses the Web Worker, the same SimRunner runs on the main thread. |
+| 16 | Position before the EKF (M3–M5) | Telemetry `pose` is wheel odometry (encoders, nominal R and b) until the EKF arrives in M6; `truth` is sent separately for the map's ghost layer. |

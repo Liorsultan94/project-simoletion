@@ -11,6 +11,12 @@ export function SimScreen() {
   const sim = useApp((s) => s.config.sim);
   const patch = useApp((s) => s.patchConfig);
   const idx = Math.max(0, SCALE_STEPS.findIndex((v) => v >= sim.timeScale));
+  const connected = useApp((s) => s.transport.kind === 'sim');
+  const playing = useApp((s) => s.simPlaying);
+  const control = useApp((s) => s.simControl);
+  const simT = useApp((s) => s.telemetry?.t ?? 0);
+  const mm = Math.floor(simT / 60);
+  const ss = (simT % 60).toFixed(1).padStart(4, '0');
 
   return (
     <div className="page" data-testid="screen-sim">
@@ -23,25 +29,30 @@ export function SimScreen() {
 
       <section className="card" style={{ display: 'grid', gap: 14 }}>
         <h2>
-          <Icon name="clock" width={18} height={18} /> {t('sim.control')} <Soon m="M3" />
+          <Icon name="clock" width={18} height={18} /> {t('sim.control')}
+          <span className={`badge ${playing ? 'ok' : 'warn'}`} data-testid="sim-status">
+            {playing ? t('sim.running') : t('sim.paused')}
+          </span>
         </h2>
         <div className="transport-bar">
-          <button type="button" className="btn primary" disabled>
+          <button type="button" className={`btn ${playing ? '' : 'primary'}`} disabled={!connected || playing} onClick={() => control('play')} data-testid="sim-play">
             <Icon name="play" /> {t('sim.play')}
           </button>
-          <button type="button" className="btn" disabled>
+          <button type="button" className="btn" disabled={!connected || !playing} onClick={() => control('pause')} data-testid="sim-pause">
             <Icon name="pause" /> {t('sim.pause')}
           </button>
-          <button type="button" className="btn" disabled>
+          <button type="button" className="btn" disabled={!connected} onClick={() => control('step')} data-testid="sim-step">
             <Icon name="step" /> {t('sim.step')}
           </button>
-          <button type="button" className="btn ghost" disabled>
+          <button type="button" className="btn ghost" disabled={!connected} onClick={() => control('reset')} data-testid="sim-reset">
             <Icon name="reset" /> {t('sim.reset')}
           </button>
           <span className="spacer" />
           <div className="stat" style={{ textAlign: 'end' }}>
             <span className="label">{t('sim.time')}</span>
-            <span className="value num">00:00.0</span>
+            <span className="value num" data-testid="sim-time">
+              {String(mm).padStart(2, '0')}:{ss}
+            </span>
           </div>
         </div>
         <div className="grid-2">

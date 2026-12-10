@@ -7,6 +7,8 @@ import defaultConfigJson from '../../../../config/default.json';
 import { deepMergeLoose } from './merge';
 import type { Transport } from '../transport/Transport';
 import { NullTransport } from '../transport/NullTransport';
+import { SimTransport } from '../transport/SimTransport';
+import { tk } from '../i18n';
 
 export const SCREENS = ['map', 'field', 'drive', 'sim', 'logs', 'results', 'settings'] as const;
 export type Screen = (typeof SCREENS)[number];
@@ -66,6 +68,13 @@ interface AppState {
   send(cmd: Command): void;
   telemetry: Telemetry | null;
   events: EventMsg[];
+  /** Estimated nozzle path since the last reset (map "path" layer), world metres. */
+  trail: { x: number; y: number }[];
+  /** Start the in-browser simulator (spec ch. 2) and stream its telemetry into the store. */
+  connectSim(): void;
+  disconnect(): void;
+  simPlaying: boolean;
+  simControl(action: 'play' | 'pause' | 'step' | 'reset'): void;
 
   estopLatched: boolean;
   estop(): void;
@@ -91,6 +100,9 @@ interface AppState {
 }
 
 const FIELD_KEY = 'fm.field.v1';
+const TRAIL_MAX = 6000;
+const EVENTS_MAX = 300;
+let unlink: (() => void) | null = null;
 
 interface FieldStore {
   template: FieldTemplateId;
@@ -181,6 +193,54 @@ export const useApp = create<AppState>((set, get) => ({
   send: (cmd) => get().transport.send(cmd),
   telemetry: null,
   events: [],
+  trail: [],
+  connectSim: () => {
+    get().disconnect();
+    const tr = new SimTransport(get().config, get().parkedPose);
+    const offs = [
+      tr.on('telemetry', (tel) => {
+        const prev = get().telemetry;
+        let trail = get().trail;
+        if (prev && tel.t < prev.t) trail = [];
+        const last = trail[trail.length - 1];
+        if (!last || Math.hypot(tel.pose.x - last.x, tel.pose.y - last.y) > 0.02) {
+          trail = [...trail.slice(trail.length >= TRAIL_MAX ? 1 : 0), { x: tel.pose.x, y: tel.pose.y }];
+        }
+        const patch: Partial<AppState> = { telemetry: tel, trail };
+        // latch on the transition only, so telemetry already in flight cannot undo a reset
+        if (tel.state === 'ESTOP' && prev && prev.state !== 'ESTOP') patch.estopLatched = true;
+        set(patch);
+      }),
+      tr.on('event', (ev) => {
+        set((s) => ({ events: [...s.events.slice(-(EVENTS_MAX - 1)), ev] }));
+        if (ev.level !== 'info' && ev.code !== 'estop') {
+          const text = tk(`event.${ev.code}`);
+          get().toast(text === `event.${ev.code}` ? ev.message : text, ev.level === 'fault' ? 'danger' : 'warn');
+        }
+      }),
+    ];
+    const hb = setInterval(() => tr.send({ type: 'heartbeat' }), 200);
+    unlink = () => {
+      clearInterval(hb);
+      offs.forEach((f) => f());
+      tr.close();
+    };
+    set({ transport: tr, telemetry: null, trail: [], simPlaying: true });
+    void tr.connect().then(() => tr.send({ type: 'hello', client: 'app', protocol: 1 }));
+  },
+  disconnect: () => {
+    unlink?.();
+    unlink = null;
+    set({ transport: new NullTransport(), telemetry: null, trail: [] });
+  },
+  simPlaying: false,
+  simControl: (action) => {
+    const tr = get().transport;
+    tr.send({ type: 'sim.control', action, timeScale: get().config.sim.timeScale, seed: get().config.sim.seed });
+    if (action === 'play') set({ simPlaying: true });
+    if (action === 'pause' || action === 'step') set({ simPlaying: false });
+    if (action === 'reset') set({ trail: [], events: [], estopLatched: false });
+  },
 
   estopLatched: false,
   estop: () => {

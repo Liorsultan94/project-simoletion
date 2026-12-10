@@ -1,0 +1,94 @@
+import { useEffect, useRef, useState } from 'react';
+import { fitCamera, renderScene, type Viewport } from '../canvas/scene2d';
+import type { Camera } from '../canvas/camera';
+import { useApp } from '../store';
+import { useCurrentField } from '../store/field';
+import { t } from '../i18n';
+
+/** Metres shown across the narrow side of the box in "follow" mode. */
+const FOLLOW_SPAN_M = 9;
+
+/** A small live map for the drive screen: follows the robot, or shows the whole field. */
+export function LiveMiniMap() {
+  const ref = useRef<HTMLCanvasElement>(null);
+  const [mode, setMode] = useState<'follow' | 'field'>('follow');
+  const config = useApp((s) => s.config);
+  const tel = useApp((s) => s.telemetry);
+  const parked = useApp((s) => s.parkedPose);
+  const trail = useApp((s) => s.trail);
+  const frame = useApp((s) => s.fieldFrame);
+  const field = useCurrentField();
+  const pose = tel ? { x: tel.pose.x, y: tel.pose.y, theta: tel.pose.theta } : parked;
+  const vp = useRef<Viewport>({ w: 0, h: 0, dpr: 1 });
+  const [size, setSize] = useState(0);
+
+  useEffect(() => {
+    const c = ref.current;
+    if (!c) return;
+    const ro = new ResizeObserver(() => {
+      const r = c.getBoundingClientRect();
+      const dpr = Math.min(window.devicePixelRatio || 1, 2);
+      c.width = Math.round(r.width * dpr);
+      c.height = Math.round(r.height * dpr);
+      vp.current = { w: r.width, h: r.height, dpr };
+      setSize((n) => n + 1);
+    });
+    ro.observe(c);
+    return () => ro.disconnect();
+  }, []);
+
+  useEffect(() => {
+    const c = ref.current;
+    const ctx = c?.getContext('2d');
+    const v = vp.current;
+    if (!c || !ctx || v.w === 0) return;
+    const cam: Camera =
+      mode === 'field' && field
+        ? fitCamera(field, frame, v, { top: 12, bottom: 12, side: 12 })
+        : { cx: pose.x, cy: pose.y, scale: Math.min(v.w, v.h) / FOLLOW_SPAN_M };
+    renderScene(
+      ctx,
+      cam,
+      v,
+      {
+        field,
+        frame,
+        robot: pose,
+        truth: null,
+        trail,
+        look: {
+          geo: {
+            trackWidth: config.robot.trackWidth,
+            wheelRadius: config.robot.wheelRadius,
+            casterOffsetX: config.robot.casterOffsetX,
+            length: config.robot.footprint.length,
+            width: config.robot.footprint.width,
+          },
+          state: tel?.state ?? null,
+          tank: tel ? tel.paint.tankL / config.paint.tankVolumeL : 1,
+        },
+        layers: { grass: true, preview: true, plan: false, furniture: true, robot: true, truth: false, path: true },
+      },
+      { lighting: false },
+    );
+  }, [mode, field, frame, pose.x, pose.y, pose.theta, trail, tel?.state, size, config]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  return (
+    <div className="mini-map">
+      <canvas ref={ref} role="img" aria-label={t('drive.mini')} data-testid="mini-map" />
+      <div className="seg mini-seg" role="tablist">
+        <button type="button" role="tab" aria-selected={mode === 'follow'} className={mode === 'follow' ? 'on' : ''} onClick={() => setMode('follow')}>
+          {t('drive.mini.follow')}
+        </button>
+        <button type="button" role="tab" aria-selected={mode === 'field'} className={mode === 'field' ? 'on' : ''} onClick={() => setMode('field')}>
+          {t('drive.mini.field')}
+        </button>
+      </div>
+      {tel && (
+        <span className="mini-read num" dir="ltr">
+          u {tel.pose.u.toFixed(2)} · v {tel.pose.v.toFixed(2)} m · {((tel.pose.theta * 180) / Math.PI).toFixed(0)}°
+        </span>
+      )}
+    </div>
+  );
+}

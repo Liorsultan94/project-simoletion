@@ -138,6 +138,13 @@ const clock = (s: number) => {
   return `${String(m).padStart(2, '0')}:${String(r).padStart(2, '0')}`;
 };
 
+/** Hebrew text for a robot event: the i18n string for its code, else the robot's own message. */
+export function eventText(e: { code: string; message: string }): string {
+  const k = `event.${e.code}`;
+  const s = tk(k);
+  return s === k ? e.message : s;
+}
+
 export function EventsPanel() {
   const events = useApp((s) => s.events);
   return (
@@ -150,7 +157,7 @@ export function EventsPanel() {
           {events.slice(-12).reverse().map((e, i) => (
             <li key={i} className={e.level}>
               <span className="num">{clock(e.t)}</span>
-              {e.message}
+              {eventText(e)}
             </li>
           ))}
         </ul>

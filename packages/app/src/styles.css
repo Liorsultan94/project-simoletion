@@ -352,8 +352,8 @@ main.screen { grid-area: main; position: relative; overflow: auto; min-height: 0
 .nozzle-callout svg { width: 88px; flex-shrink: 0; }
 
 /* ---------- drive ---------- */
-.drive-layout { display: grid; gap: 16px; grid-template-columns: 1fr; align-items: start; }
-@media (min-width: 860px) { .drive-layout { grid-template-columns: 1.1fr 1fr; } }
+.drive-layout { display: grid; gap: 16px; grid-template-columns: minmax(0, 1fr); align-items: start; }
+@media (min-width: 860px) { .drive-layout { grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr); } }
 .joy-wrap { display: grid; place-items: center; padding: 10px 0; }
 .joystick {
   --size: min(78vw, 300px);
@@ -724,6 +724,8 @@ main.screen { grid-area: main; position: relative; overflow: auto; min-height: 0
 @media (max-width: 520px) {
   .top-title { display: none; }
   .topbar { justify-content: space-between; }
+  .top-chips [data-testid='chip-state'] { display: none; }
+  .top-chips { min-width: 0; }
 }
 @media (max-width: 380px) { .estop svg { display: none; } }
 
@@ -743,3 +745,13 @@ main.screen > :not(.estop-banner) { animation: enter 0.24s ease both; }
 .toast.danger::before { background: #fff; }
 .toast.warn::before { background: #fdb022; }
 @keyframes toast-in { from { opacity: 0; transform: translateY(-10px) scale(0.97); } }
+
+/* ---------- drive: live mini map ---------- */
+.mini-card { padding: 0; overflow: hidden; }
+.mini-map { position: relative; height: 260px; }
+.mini-map canvas { position: absolute; inset: 0; display: block; width: 100%; height: 100%; }
+.mini-map .mini-seg { position: absolute; top: 10px; inset-inline-start: 10px; }
+.mini-map .mini-read { position: absolute; bottom: 10px; inset-inline-end: 10px; background: rgb(16 24 40 / 0.72); color: #fff; font-size: 12px; padding: 4px 8px; border-radius: 8px; }
+@media (max-width: 959px) { .mini-map { height: 200px; } }
+.desktop-only { display: none; }
+@media (min-width: 960px) { .desktop-only { display: block; } }
