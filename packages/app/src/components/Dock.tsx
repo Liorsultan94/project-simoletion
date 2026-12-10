@@ -1,6 +1,7 @@
 import { SCREENS, useApp, type Screen } from '../store';
 import { tk, t } from '../i18n';
 import { Icon, type IconName } from './Icon';
+import { BrandGlyph } from './StatusBar';
 
 const ICONS: Record<Screen, IconName> = {
   map: 'map', field: 'field', drive: 'drive', sim: 'sim', logs: 'logs', results: 'results', settings: 'settings',
@@ -16,41 +17,40 @@ export function EStopButton() {
       className={`estop ${latched ? 'latched' : ''}`}
       data-testid="estop"
       aria-label={t('estop.label')}
+      title={t('estop.label')}
       onClick={() => {
         estop();
         toast(t('estop.sent'), 'danger');
       }}
     >
-      <Icon name="stop" width={26} height={26} strokeWidth={2.2} />
+      <Icon name="stop" width={20} height={20} strokeWidth={2.4} />
       <span>{t('estop.short')}</span>
-      <small>{t('estop.label')}</small>
     </button>
   );
 }
 
+/** Navigation: a side rail on wide screens, a bottom tab bar on phones. */
 export function Dock() {
   const screen = useApp((s) => s.screen);
   const go = useApp((s) => s.go);
   return (
-    <div className="dock">
-      <div className="estop-row">
-        <EStopButton />
+    <nav className="rail" aria-label="ניווט">
+      <div className="brand-mark rail-logo" title={t('app.title')} aria-hidden="true">
+        <BrandGlyph />
       </div>
-      <nav className="tabbar" aria-label="ניווט">
-        {SCREENS.map((s) => (
-          <button
-            key={s}
-            type="button"
-            className="tab"
-            data-testid={`tab-${s}`}
-            aria-current={screen === s ? 'page' : undefined}
-            onClick={() => go(s)}
-          >
-            <Icon name={ICONS[s]} />
-            {tk(`nav.${s}`)}
-          </button>
-        ))}
-      </nav>
-    </div>
+      {SCREENS.map((s) => (
+        <button
+          key={s}
+          type="button"
+          className={`tab tab-${s}`}
+          data-testid={`tab-${s}`}
+          aria-current={screen === s ? 'page' : undefined}
+          onClick={() => go(s)}
+        >
+          <Icon name={ICONS[s]} />
+          <span>{tk(`nav.${s}`)}</span>
+        </button>
+      ))}
+    </nav>
   );
 }

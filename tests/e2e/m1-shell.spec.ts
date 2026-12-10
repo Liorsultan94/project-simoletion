@@ -75,3 +75,12 @@ test('map canvas renders', async ({ page }) => {
   const size = await canvas.evaluate((c: HTMLCanvasElement) => c.width * c.height);
   expect(size).toBeGreaterThan(0);
 });
+
+test('map side panels: robot card, status tabs, telemetry and events', async ({ page }) => {
+  await expect(page.getByText('רובוט הסימון')).toBeVisible();
+  await expect(page.getByRole('tab', { name: 'מצב' })).toHaveAttribute('aria-selected', 'true');
+  await page.getByRole('tab', { name: 'תקלות' }).click();
+  await expect(page.getByText('אין תקלות פעילות')).toBeVisible();
+  await expect(page.getByText('הגרף יתמלא כשהסימולציה או הרובוט ישלחו נתונים')).toBeVisible();
+  await expect(page.getByText('אין אירועים עדיין')).toBeVisible();
+});

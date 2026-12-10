@@ -25,12 +25,12 @@ export function App() {
   const Current = SCREENS[screen];
   return (
     <div className="app">
+      <Dock />
       <StatusBar />
-      <main className="screen" key={screen}>
+      <main className={`screen screen-${screen}`} key={screen}>
         <EStopBanner />
         <Current />
       </main>
-      <Dock />
       <Toasts />
     </div>
   );

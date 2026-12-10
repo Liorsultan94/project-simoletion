@@ -3,6 +3,8 @@ import { useApp } from '../store';
 import { useCurrentField } from '../store/field';
 import { t } from '../i18n';
 import { Icon } from '../components/Icon';
+import { TelemetryStrip } from '../components/TelemetryStrip';
+import { EventsPanel, Inspector, RobotCard } from '../components/Inspector';
 import { zoomAt, type Camera } from '../canvas/camera';
 import { fitCamera, renderScene, type Layers, type Viewport } from '../canvas/scene2d';
 import { drawOverlay } from '../canvas/overlay';
@@ -41,7 +43,6 @@ export function MapScreen() {
 
   const config = useApp((s) => s.config);
   const tel = useApp((s) => s.telemetry);
-  const go = useApp((s) => s.go);
   const fieldFrame = useApp((s) => s.fieldFrame);
   const parked = useApp((s) => s.parkedPose);
   const field = useCurrentField();
@@ -87,7 +88,7 @@ export function MapScreen() {
       return;
     }
     const narrow = vpRef.current.w < 600;
-    camRef.current = fitCamera(field, fieldFrame, vpRef.current, narrow ? { top: 64, bottom: 200, side: 62 } : { top: 70, bottom: 205, side: 80 });
+    camRef.current = fitCamera(field, fieldFrame, vpRef.current, narrow ? { top: 96, bottom: 16, side: 56 } : { top: 60, bottom: 24, side: 64 });
   }, [field, fieldFrame, pose.x, pose.y]);
 
   // resize
@@ -192,10 +193,10 @@ export function MapScreen() {
     draw();
   };
 
-  const hasPlan = false; // planner arrives in M5
-
   return (
-    <div className="map-wrap" data-testid="screen-map">
+    <div className="map-page" data-testid="screen-map">
+    <div className="map-main">
+    <div className="map-wrap">
       {view === '2d' ? (
         <canvas ref={canvasRef} className="map-canvas" aria-label={t('map.title')} data-testid="map-canvas" />
       ) : (
@@ -268,38 +269,14 @@ export function MapScreen() {
         </div>
       )}
 
-      <div className="map-bottom">
-        <div className="mission-card">
-          {!hasPlan && (
-            <div className="empty-card">
-              <div className="icon-bubble">
-                <Icon name="field" />
-              </div>
-              <div className="txt">
-                <h3>{field ? t('map.noPlan.title') : t('map.empty.title')}</h3>
-                <p>{field ? t('map.noPlan.body') : t('map.empty.body')}</p>
-              </div>
-              <button type="button" className="btn primary sm" onClick={() => go('field')}>
-                {t('map.empty.cta')}
-              </button>
-            </div>
-          )}
-          <div className="progress" aria-hidden="true">
-            <i style={{ width: '0%' }} />
-          </div>
-          <div className="mission-actions">
-            <button type="button" className="btn primary" disabled>
-              <Icon name="play" /> {t('map.start')}
-            </button>
-            <button type="button" className="btn amber" disabled>
-              <Icon name="pause" /> {t('map.pause')}
-            </button>
-            <button type="button" className="btn" disabled>
-              <Icon name="x" /> {t('map.abort')}
-            </button>
-          </div>
-        </div>
-      </div>
+    </div>
+    <TelemetryStrip />
+    </div>
+    <aside className="map-side">
+      <RobotCard hasField={!!field} />
+      <Inspector />
+      <EventsPanel />
+    </aside>
     </div>
   );
 }

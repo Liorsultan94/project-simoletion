@@ -32,6 +32,9 @@ importers:
       '@fontsource-variable/heebo':
         specifier: ^5.1.0
         version: 5.3.1
+      '@fontsource/ibm-plex-sans-hebrew':
+        specifier: ^5.3.1
+        version: 5.3.1
       react:
         specifier: ^18.3.1
         version: 18.3.1
@@ -316,6 +319,9 @@ packages:
 
   '@fontsource-variable/heebo@5.3.1':
     resolution: {integrity: sha512-3c+S43gd/ch0cxBO731g7Dcs2BDdlSpfT6845HdGrEMYngHtoHQx8frbAmaxT8NjNK02jM3U5b72sWMolg9Uzw==}
+
+  '@fontsource/ibm-plex-sans-hebrew@5.3.1':
+    resolution: {integrity: sha512-EGs8jyACO9LWGn9fagf+fYO35ofs7i+LksMjiDMFHnpvFrIdGHwYctoOB7KxvYuwLfs0JdUmNhe+Q8h2QXMzgg==}
 
   '@jridgewell/gen-mapping@0.3.13':
     resolution: {integrity: sha512-2kkt/7niJ6MgEPxF0bYdQ6etZaA+fQvDcLKckhy1yIQOzaoKjBBjSj63/aLVjYE3qhRt5dvM+uUyfCg6UKCBbA==}
@@ -1094,6 +1100,8 @@ snapshots:
     optional: true
 
   '@fontsource-variable/heebo@5.3.1': {}
+
+  '@fontsource/ibm-plex-sans-hebrew@5.3.1': {}
 
   '@jridgewell/gen-mapping@0.3.13':
     dependencies:

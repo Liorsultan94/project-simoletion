@@ -23,7 +23,7 @@ export function FieldPreview({ field, className, pad = 10, label }: { field: Fie
       const vp = { w: r.width, h: r.height, dpr };
       if (!field) {
         ctx.setTransform(1, 0, 0, 1, 0, 0);
-        ctx.fillStyle = '#16233a';
+        ctx.fillStyle = '#e9eef2';
         ctx.fillRect(0, 0, c.width, c.height);
         return;
       }
