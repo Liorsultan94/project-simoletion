@@ -96,7 +96,7 @@ function fillPattern(ctx: CanvasRenderingContext2D, pat: CanvasPattern | null, a
   ctx.globalAlpha = 1;
 }
 
-function drawTurf(ctx: CanvasRenderingContext2D, cam: Camera, vp: Viewport, scene: Scene): void {
+function drawTurf(ctx: CanvasRenderingContext2D, cam: Camera, vp: Viewport, scene: Scene, stripes = true): void {
   const tex = getTextures();
   const b = viewBounds(cam, vp);
   const bw = b.x1 - b.x0;
@@ -136,7 +136,7 @@ function drawTurf(ctx: CanvasRenderingContext2D, cam: Camera, vp: Viewport, scen
     const k0 = Math.floor((start - mow.offset) / mow.width);
     const k1 = Math.ceil((end - mow.offset) / mow.width);
     for (let k = k0; k <= k1; k++) {
-      if (((k % 2) + 2) % 2 !== 0) continue;
+      if (!stripes || ((k % 2) + 2) % 2 !== 0) continue;
       const s = mow.offset + k * mow.width;
       ctx.fillStyle = MOWN_LIGHT;
       if (along) ctx.fillRect(s, v0, mow.width, V);
@@ -470,11 +470,11 @@ function drawLight(ctx: CanvasRenderingContext2D, vp: Viewport): void {
 
 /* ---------------------------------------------------------------- scene */
 
-export function renderScene(ctx: CanvasRenderingContext2D, cam: Camera, vp: Viewport, scene: Scene, opts: { lighting?: boolean } = {}): void {
+export function renderScene(ctx: CanvasRenderingContext2D, cam: Camera, vp: Viewport, scene: Scene, opts: { lighting?: boolean; stripes?: boolean } = {}): void {
   ctx.setTransform(1, 0, 0, 1, 0, 0);
   ctx.imageSmoothingEnabled = true;
   ctx.imageSmoothingQuality = 'high';
-  if (scene.layers.grass) drawTurf(ctx, cam, vp, scene);
+  if (scene.layers.grass) drawTurf(ctx, cam, vp, scene, opts.stripes !== false);
   else {
     ctx.fillStyle = '#0e1627';
     ctx.fillRect(0, 0, vp.w * vp.dpr, vp.h * vp.dpr);

@@ -1,9 +1,17 @@
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
+import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
+import { GTAOPass } from 'three/addons/postprocessing/GTAOPass.js';
+import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
+import { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js';
+import { VignetteShader } from 'three/addons/shaders/VignetteShader.js';
 import { fieldToWorld, type FieldDef, type FieldFrame, type Pose } from '@fm/core';
 import type { Layers } from '../canvas/scene2d';
 import { stateColor, type RobotLook } from '../canvas/robot2d';
 import { bakeField } from './bake';
+import { buildLines, type Lines3D } from './lines3d';
+import { runOff } from '../canvas/scene2d';
 import { buildFurniture, disposeGroup } from './furniture3d';
 import { buildGround, buildSurroundings, createSky, SUN_DIR, type Ground, type Surroundings } from './environment';
 import { buildRobot, type Robot3D } from './robot3d';
@@ -36,6 +44,10 @@ export class StadiumEngine {
   private fieldGroup = new THREE.Group();
   private ground: Ground | null = null;
   private furniture: THREE.Group | null = null;
+  private lines: Lines3D | null = null;
+  private sky: THREE.Object3D | null = null;
+  private composer: EffectComposer | null = null;
+  private gtao: GTAOPass | null = null;
   private surroundings: Surroundings | null = null;
   private robot: Robot3D | null = null;
   private ghost: Robot3D | null = null;
@@ -77,6 +89,7 @@ export class StadiumEngine {
     this.camera.up.set(0, 0, 1);
     const sky = createSky();
     this.scene.add(sky);
+    this.sky = sky;
     // image-based lighting from the same sky
     this.pmrem = new THREE.PMREMGenerator(r);
     const envScene = new THREE.Scene();
@@ -115,6 +128,7 @@ export class StadiumEngine {
       if (this.preset !== 'robot') this.onPresetChange?.(null);
     });
 
+    if (!this.mobile) this.setupPost();
     this.ro = new ResizeObserver(() => this.resize());
     this.ro.observe(host);
     this.resize();
@@ -125,11 +139,53 @@ export class StadiumEngine {
     loop();
   }
 
+  /**
+   * Desktop post-processing: ground-truth ambient occlusion (contact darkening under the robot,
+   * in the goal frames and the stand), ACES output and a soft lens vignette. Phones render directly.
+   */
+  private setupPost(): void {
+    const r = this.renderer;
+    const size = r.getDrawingBufferSize(new THREE.Vector2());
+    const rt = new THREE.WebGLRenderTarget(size.x, size.y, { type: THREE.HalfFloatType, samples: 4 });
+    const composer = new EffectComposer(r, rt);
+    composer.addPass(new RenderPass(this.scene, this.camera));
+    const gtao = new GTAOPass(this.scene, this.camera, size.x, size.y);
+    gtao.updateGtaoMaterial({ radius: 0.9, distanceExponent: 1.6, thickness: 2.0, scale: 1.0, samples: 12 });
+    gtao.updatePdMaterial({ lumaPhi: 10, depthPhi: 2, normalPhi: 3, radius: 6, rings: 2, samples: 16 });
+    gtao.blendIntensity = 0.85;
+    // skip the sky and see-through things (nets, paint, decals) when computing occlusion
+    const sky = this.sky;
+    const cache = new Map<THREE.Object3D, boolean>();
+    gtao.overrideVisibility = () => {
+      this.scene.traverse((o) => {
+        cache.set(o, o.visible);
+        const m = (o as THREE.Mesh).material as THREE.Material | undefined;
+        if (o === sky || (o as THREE.Points).isPoints || (o as THREE.Line).isLine || (m && !Array.isArray(m) && (m.transparent || m.alphaTest > 0))) o.visible = false;
+      });
+    };
+    gtao.restoreVisibility = () => {
+      this.scene.traverse((o) => {
+        const v = cache.get(o);
+        if (v !== undefined) o.visible = v;
+      });
+      cache.clear();
+    };
+    composer.addPass(gtao);
+    composer.addPass(new OutputPass());
+    const vig = new ShaderPass(VignetteShader);
+    vig.uniforms['offset']!.value = 1.05;
+    vig.uniforms['darkness']!.value = 0.75;
+    composer.addPass(vig);
+    this.composer = composer;
+    this.gtao = gtao;
+  }
+
   private resize(): void {
     const w = this.host.clientWidth;
     const h = this.host.clientHeight;
     if (w === 0 || h === 0) return;
     this.renderer.setSize(w, h, false);
+    this.composer?.setSize(w, h);
     this.camera.aspect = w / h;
     this.applyViewOffset();
     this.dirty = true;
@@ -178,6 +234,11 @@ export class StadiumEngine {
       disposeGroup(this.furniture);
       this.furniture = null;
     }
+    if (this.lines) {
+      this.fieldGroup.remove(this.lines.group);
+      this.lines.dispose();
+      this.lines = null;
+    }
     if (this.surroundings) {
       this.fieldGroup.remove(this.surroundings.group);
       this.surroundings.dispose();
@@ -186,8 +247,28 @@ export class StadiumEngine {
     const maxTex = this.renderer.capabilities.maxTextureSize;
     const bakePx = Math.min(maxTex, this.mobile ? 3072 : 4096);
     const baked = field ? bakeField(field, layers, bakePx, look) : null;
-    this.ground = buildGround(baked, look, this.renderer.capabilities.getMaxAnisotropy());
+    const aniso = this.renderer.capabilities.getMaxAnisotropy();
+    let stripes;
+    if (field && layers.grass) {
+      const m = runOff(field);
+      const ax = field.mow.axis === 'u' ? 0 : 1;
+      // the mower drives along the bands
+      const local = ax === 0 ? [0, 1] : [1, 0];
+      const ca = Math.cos(frame.alpha), sa = Math.sin(frame.alpha);
+      stripes = {
+        axis: ax as 0 | 1,
+        width: field.mow.width,
+        offset: field.mow.offset,
+        rect: [-m, -m, field.length + m, field.width + m] as [number, number, number, number],
+        driveW: [ca * local[0]! - sa * local[1]!, sa * local[0]! + ca * local[1]!] as [number, number],
+      };
+    }
+    this.ground = buildGround(baked, look, aniso, stripes);
     this.fieldGroup.add(this.ground.group);
+    if (field && (layers.preview || layers.plan)) {
+      this.lines = buildLines(field, { paint: layers.preview, plan: layers.plan }, aniso);
+      this.fieldGroup.add(this.lines.group);
+    }
     if (field && layers.furniture) {
       this.furniture = buildFurniture(field.furniture);
       this.fieldGroup.add(this.furniture);
@@ -353,7 +434,8 @@ export class StadiumEngine {
       this.robot.marker.scale.setScalar(s);
       this.robot.marker.visible = this.robot.group.visible && dist > 9;
     }
-    this.renderer.render(this.scene, this.camera);
+    if (this.composer) this.composer.render();
+    else this.renderer.render(this.scene, this.camera);
   }
 
   /**
@@ -389,12 +471,15 @@ export class StadiumEngine {
     this.ro.disconnect();
     this.controls.dispose();
     this.ground?.dispose();
+    this.lines?.dispose();
     if (this.furniture) disposeGroup(this.furniture);
     this.surroundings?.dispose();
     this.robot?.dispose();
     this.ghost?.dispose();
     this.envRT?.dispose();
     this.pmrem.dispose();
+    this.composer?.dispose();
+    this.gtao?.dispose();
     this.renderer.dispose();
     this.renderer.forceContextLoss();
     this.renderer.domElement.remove();

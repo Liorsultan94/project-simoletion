@@ -42,9 +42,10 @@ export function bakeField(field: FieldDef, layers: Layers, maxPx: number, look: 
       robot: null,
       truth: null,
       look,
-      layers: { ...layers, furniture: false, robot: false, truth: false },
+      // lines are real geometry in 3D (lines3d.ts) and the stripes are shaded per view
+      layers: { ...layers, preview: false, plan: false, furniture: false, robot: false, truth: false },
     },
-    { lighting: false },
+    { lighting: false, stripes: false },
   );
   const texture = new THREE.CanvasTexture(canvas);
   texture.colorSpace = THREE.SRGBColorSpace;
