@@ -1,5 +1,10 @@
 /**
  * Simulation package (runs in a Web Worker and in Node for tests).
- * World model, drive, paint and sensors arrive in milestones M3–M6.
+ * M3: world truth, drive dynamics, slip, encoders/odometry, GNSS fix, battery.
  */
-export const SIM_PACKAGE_VERSION = '0.1.0';
+export const SIM_PACKAGE_VERSION = '0.3.0';
+export * from './drive.js';
+export * from './kinematics.js';
+export * from './battery.js';
+export * from './simulator.js';
+export * from './runner.js';
