@@ -2,7 +2,12 @@ import type { MissionResults } from '@fm/sim';
 import { useApp } from '../store';
 import { t, type StringKey } from '../i18n';
 import { Icon } from '../components/Icon';
-import { LiveMiniMap } from '../components/LiveMiniMap';
+import { useMemo, useState } from 'react';
+import { primitiveLength } from '@fm/core';
+import { useActiveField } from '../store/field';
+import { lineGroups, lineName } from '../components/LinesList';
+import { ErrorAlong, ErrorMap, TimeSplitBar } from '../components/ResultsCharts';
+import { lineRows } from './lineRows';
 
 interface Metric {
   key: StringKey;
@@ -42,6 +47,18 @@ const METRICS: Metric[] = [
 
 export function ResultsScreen() {
   const r = useApp((s) => s.results);
+  const field = useActiveField();
+  const [sel, setSel] = useState<string | null>(null);
+  const rows = useMemo(() => {
+    if (!r || !field || !r.items) return [];
+    const lengths = new Map(field.primitives.map((p) => [p.id, primitiveLength(p)]));
+    return lineRows(r, lineGroups(field), lengths);
+  }, [r, field]);
+  const focus = rows.find((x) => x.key === sel)?.items ?? null;
+  const checks = r ? METRICS.map((m) => m.get(r)).filter((v): v is NonNullable<typeof v> => v !== null) : [];
+  const passed = checks.filter((v) => v.ok).length;
+  const worst = rows.length ? rows.reduce((a, b) => (b.rms > a.rms ? b : a)) : null;
+
   return (
     <div className="page" data-testid="screen-results">
       <div className="page-head">
@@ -53,6 +70,21 @@ export function ResultsScreen() {
           <Icon name="download" /> {t('results.exportPdf')}
         </button>
       </div>
+
+      {r && (
+        <section className={`card score ${passed === checks.length ? 'ok' : 'bad'}`} data-testid="results-score">
+          <div className="score-num num" dir="ltr">
+            {passed}/{checks.length}
+          </div>
+          <div>
+            <h2>{t(passed === checks.length ? 'results.score.all' : 'results.score.some')}</h2>
+            <p className="muted">
+              {t('results.score.sub', { n: passed, of: checks.length })}
+              {worst && worst.rms > 0 && <> · {t('results.score.worst', { line: lineName(worst.key), v: `\u2066${cm(worst.rms)}\u2069` })}</>}
+            </p>
+          </div>
+        </section>
+      )}
 
       <div className="metrics" data-testid="metrics">
         {METRICS.map((m) => {
@@ -75,21 +107,87 @@ export function ResultsScreen() {
         })}
       </div>
 
-      <section className="card">
-        <h2>
-          <Icon name="map" width={18} height={18} /> {t('results.heatmap')}
-        </h2>
-        {r ? (
-          <div className="results-map">
-            <LiveMiniMap initialMode="field" />
-          </div>
-        ) : (
+      {!r || !r.trace ? (
+        <section className="card">
+          <h2>
+            <Icon name="map" width={18} height={18} /> {t('results.heatmap')}
+          </h2>
           <div className="empty">
             <Icon name="results" />
             {t('results.empty')}
           </div>
-        )}
-      </section>
+        </section>
+      ) : (
+        <div className="results-grid">
+          {field && (
+            <section className="card">
+              <h2>
+                <Icon name="map" width={18} height={18} /> {t('results.heatmap')}
+              </h2>
+              <p className="muted sm">{t('results.heatmap.sub')}</p>
+              <ErrorMap field={field} trace={r.trace} focus={focus} />
+            </section>
+          )}
+
+          <section className="card">
+            <h2>{t('results.lines.title')}</h2>
+            <p className="muted sm">{t('results.lines.sub')}</p>
+            <div className="table-wrap">
+              <table className="rtable" data-testid="results-lines">
+                <thead>
+                  <tr>
+                    <th>{t('results.lines.name')}</th>
+                    <th>{t('results.lines.len')}</th>
+                    <th>RMS</th>
+                    <th>{t('results.lines.max')}</th>
+                    <th>{t('results.metric.coverage')}</th>
+                    <th>{t('results.metric.gaps')}</th>
+                    <th />
+                  </tr>
+                </thead>
+                <tbody>
+                  {rows.map((row) => (
+                    <tr
+                      key={row.key}
+                      className={sel === row.key ? 'sel' : ''}
+                      aria-selected={sel === row.key}
+                      tabIndex={0}
+                      onClick={() => setSel(sel === row.key ? null : row.key)}
+                      onKeyDown={(e) => (e.key === 'Enter' || e.key === ' ') && setSel(sel === row.key ? null : row.key)}
+                    >
+                      <td>{lineName(row.key)}</td>
+                      <td className="num" dir="ltr">{row.length.toFixed(1)} m</td>
+                      <td className="num" dir="ltr">{row.items.size ? cm(row.rms) : '—'}</td>
+                      <td className="num" dir="ltr">{row.items.size ? cm(row.max) : '—'}</td>
+                      <td className="num" dir="ltr">{Number.isNaN(row.coverage) ? '—' : pct(row.coverage)}</td>
+                      <td className="num" dir="ltr">{row.gaps}</td>
+                      <td>
+                        <span className={`badge ${row.ok ? 'ok' : 'warn'}`}>
+                          <Icon name={row.ok ? 'check' : 'x'} width={12} height={12} /> {row.ok ? t('results.pass') : t('results.fail')}
+                        </span>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </section>
+
+          <section className="card">
+            <h2>{t('results.along.title')}</h2>
+            <p className="muted sm">{t('results.along.sub')}</p>
+            <ErrorAlong trace={r.trace} />
+          </section>
+
+          {r.timeSplit && (
+            <section className="card">
+              <h2>{t('results.time.title')}</h2>
+              <p className="muted sm">{t('results.time.sub', { v: mmss(r.timeS) })}</p>
+              <TimeSplitBar split={r.timeSplit} />
+            </section>
+          )}
+        </div>
+      )}
     </div>
   );
 }

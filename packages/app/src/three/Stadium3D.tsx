@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
-import type { FieldDef, FieldFrame, Pose } from '@fm/core';
+import type { FieldDef, FieldFrame, Pose, Vec2 } from '@fm/core';
+import type { TrackPoint } from '../store';
 import type { Layers } from '../canvas/scene2d';
 import type { RobotLook } from '../canvas/robot2d';
 import { Icon, type IconName } from '../components/Icon';
@@ -23,6 +24,12 @@ interface Props {
   /** Live map: dashed guides and the sprayed paint (bumped by paintVersion). */
   live?: boolean;
   paintVersion?: number;
+  /** Live, in the simulator: the real grass area (world polygon) on bare soil. */
+  site?: Vec2[] | null;
+  /** Live: wheel tracks pressed into the turf. */
+  tracks?: { pts: ReadonlyArray<TrackPoint>; now: number; fadeS: number; halfTrack: number };
+  /** Live: the valve is open (paint mist at the nozzle). */
+  spraying?: boolean;
   /** The view could not run: show the 2D map instead. */
   onFail?: () => void;
 }
@@ -35,7 +42,7 @@ const PRESETS: { key: CamPreset; icon: IconName }[] = [
 ];
 
 /** 3D stadium view of the map (decision 14). Loaded lazily: three.js is only fetched when this view is opened. */
-export default function Stadium3D({ field, frame, pose, truth = null, look, layers, live = false, paintVersion = 0, onFail }: Props) {
+export default function Stadium3D({ field, frame, pose, truth = null, look, layers, live = false, paintVersion = 0, site = null, tracks, spraying = false, onFail }: Props) {
   const hostRef = useRef<HTMLDivElement>(null);
   const engineRef = useRef<StadiumEngine | null>(null);
   const [preset, setPreset] = useState<CamPreset | null>('broadcast');
@@ -85,12 +92,15 @@ export default function Stadium3D({ field, frame, pose, truth = null, look, laye
   const geoKey = JSON.stringify(look.geo);
   useEffect(() => {
     try {
-      if (engineRef.current) engineRef.current.live = live;
+      if (engineRef.current) {
+        engineRef.current.live = live;
+        engineRef.current.site = site;
+      }
       engineRef.current?.setField(field, frame, layers, look);
     } catch {
       setFailed(true);
     }
-  }, [field, frame, layers.grass, layers.preview, layers.plan, layers.furniture, layers.paint, live, geoKey]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [field, frame, layers.grass, layers.preview, layers.plan, layers.furniture, layers.paint, live, site, geoKey]); // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => {
     try {
@@ -107,6 +117,14 @@ export default function Stadium3D({ field, frame, pose, truth = null, look, laye
       setFailed(true);
     }
   }, [paintVersion]);
+
+  useEffect(() => {
+    try {
+      if (live && tracks) engineRef.current?.setLive(tracks.pts, tracks.now, tracks.halfTrack, tracks.fadeS, spraying);
+    } catch {
+      setFailed(true);
+    }
+  }, [live, tracks?.pts, tracks?.now, spraying]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const choose = (p: CamPreset) => {
     setPreset(p);

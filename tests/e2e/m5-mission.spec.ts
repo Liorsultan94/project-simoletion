@@ -77,3 +77,25 @@ test('there is no simulation control panel', async ({ page }) => {
   await expect(page.getByTestId('screen-map')).toBeVisible();
   await expect(page.getByTestId('tab-sim')).toHaveCount(0);
 });
+
+test('a finished mission opens a detailed results screen: score, heat map, per-line table, charts', async ({ page, isMobile }) => {
+  test.skip(isMobile, 'a whole mission takes about a minute; once is enough');
+  test.setTimeout(300_000);
+  await scanAndConfirm(page);
+  const act = page.getByTestId('main-action');
+  await act.click(); // plan
+  await expect(act).toContainText('התחלת סימון');
+  await act.click();
+  await page.getByTestId('speed-20').click();
+  await expect(act).toContainText('לתוצאות', { timeout: 240_000 });
+  await act.click();
+  await expect(page.getByTestId('screen-results')).toBeVisible();
+  await expect(page.getByTestId('results-score')).toContainText('/9');
+  await expect(page.getByTestId('error-map')).toBeVisible();
+  await expect(page.getByTestId('error-along')).toBeVisible();
+  await expect(page.getByTestId('time-split')).toContainText('צביעה');
+  const rows = page.locator('[data-testid=results-lines] tbody tr');
+  expect(await rows.count()).toBeGreaterThanOrEqual(4);
+  await rows.first().click();
+  await expect(rows.first()).toHaveAttribute('aria-selected', 'true');
+});

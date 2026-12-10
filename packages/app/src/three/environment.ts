@@ -103,6 +103,27 @@ function withGrassDetail(mat: THREE.MeshStandardMaterial, blades: THREE.Texture,
   mat.customProgramCacheKey = () => (stripes ? 'grass-stripes' : 'grass-detail');
 }
 
+/** Close up, the soil shows its pebbles and dry stalks (the 2D near tile), fading out with distance. */
+function withSoilDetail(mat: THREE.MeshStandardMaterial, near: THREE.Texture, metres: number): void {
+  mat.onBeforeCompile = (sh) => {
+    sh.uniforms['uSoil'] = { value: near };
+    sh.vertexShader = sh.vertexShader
+      .replace('#include <common>', '#include <common>\nvarying vec3 vGPos;\nvarying float vGDist;')
+      .replace('#include <project_vertex>', '#include <project_vertex>\nvGPos = (modelMatrix * vec4(transformed, 1.0)).xyz;\nvGDist = -mvPosition.z;');
+    sh.fragmentShader = sh.fragmentShader
+      .replace('#include <common>', '#include <common>\nuniform sampler2D uSoil;\nvarying vec3 vGPos;\nvarying float vGDist;')
+      .replace(
+        '#include <map_fragment>',
+        `#include <map_fragment>
+        {
+          vec4 sn = texture2D(uSoil, vGPos.xy / ${metres.toFixed(1)});
+          diffuseColor.rgb = mix(diffuseColor.rgb, sn.rgb, sn.a * (1.0 - smoothstep(6.0, 40.0, vGDist)));
+        }`,
+      );
+  };
+  mat.customProgramCacheKey = () => 'soil-detail';
+}
+
 let outerTile: HTMLCanvasElement | null = null;
 
 /** The 2D renderer's surrounding turf, baked once as a 128 m tile (it is world-anchored and tileable). */
@@ -127,10 +148,12 @@ function outerTurf(look: RobotLook): HTMLCanvasElement {
 export interface Ground {
   group: THREE.Group;
   dispose(): void;
+  /** On the simulator's soil: the material for the real grass area (see siteMesh). */
+  turf?: THREE.MeshStandardMaterial;
 }
 
 /** Ground in the field frame: a baked field plane over an endless tiled turf plane. */
-export function buildGround(baked: BakedField | null, look: RobotLook, anisotropy: number, stripes?: Omit<StripeSpec, 'planeC'>): Ground {
+export function buildGround(baked: BakedField | null, look: RobotLook, anisotropy: number, stripes?: Omit<StripeSpec, 'planeC'>, soil = false): Ground {
   const group = new THREE.Group();
   const tex = getTextures();
   const blades = new THREE.CanvasTexture(tex.blades.img);
@@ -142,17 +165,27 @@ export function buildGround(baked: BakedField | null, look: RobotLook, anisotrop
   }
   const disposables: { dispose(): void }[] = [blades, clumps];
 
-  const outerTex = new THREE.CanvasTexture(outerTurf(look));
+  // the simulator's ground: bare soil everywhere, the real grass area is laid on top (siteMesh)
+  const tileM = soil ? tex.soilFar.metres : 128;
+  const outerTex = new THREE.CanvasTexture(soil ? tex.soilFar.img : outerTurf(look));
   outerTex.wrapS = outerTex.wrapT = THREE.RepeatWrapping;
   outerTex.colorSpace = THREE.SRGBColorSpace;
   outerTex.anisotropy = anisotropy;
   const S = 3000;
-  outerTex.repeat.set(S / 128, S / 128);
-  const outerMat = new THREE.MeshStandardMaterial({ map: outerTex, roughness: 0.97, metalness: 0 });
-  withGrassDetail(outerMat, blades, clumps);
+  outerTex.repeat.set(S / tileM, S / tileM);
+  const outerMat = new THREE.MeshStandardMaterial({ map: outerTex, roughness: soil ? 1 : 0.97, metalness: 0 });
+  if (!soil) withGrassDetail(outerMat, blades, clumps);
+  else {
+    const near = new THREE.CanvasTexture(tex.soil.img);
+    near.wrapS = near.wrapT = THREE.RepeatWrapping;
+    near.colorSpace = THREE.SRGBColorSpace;
+    near.anisotropy = anisotropy;
+    withSoilDetail(outerMat, near, tex.soil.metres);
+    disposables.push(near);
+  }
   const outer = new THREE.Mesh(new THREE.PlaneGeometry(S, S), outerMat);
   // align the tile with the world anchor of the 2D patterns: uv 0 at -S/2
-  outerTex.offset.set((-S / 2 / 128) % 1, (-S / 2 / 128) % 1);
+  outerTex.offset.set((-S / 2 / tileM) % 1, (-S / 2 / tileM) % 1);
   outer.position.z = -0.05; // just below the field plane (which wins the depth test by polygon offset)
   outer.receiveShadow = true;
   group.add(outer);
@@ -171,7 +204,20 @@ export function buildGround(baked: BakedField | null, look: RobotLook, anisotrop
     group.add(plane);
     disposables.push(mat, plane.geometry, baked.texture);
   }
-  return { group, dispose: () => disposables.forEach((d) => d.dispose()) };
+  return { group, dispose: () => disposables.forEach((d) => d.dispose()), turf: soil ? turfMaterial(look, anisotropy, blades, clumps, disposables) : undefined };
+}
+
+/** Turf for the real grass area on the simulator's soil: the outer-turf tile, anchored in metres. */
+function turfMaterial(look: RobotLook, anisotropy: number, blades: THREE.Texture, clumps: THREE.Texture, disposables: { dispose(): void }[]): THREE.MeshStandardMaterial {
+  const t = new THREE.CanvasTexture(outerTurf(look));
+  t.wrapS = t.wrapT = THREE.RepeatWrapping;
+  t.colorSpace = THREE.SRGBColorSpace;
+  t.anisotropy = anisotropy;
+  t.repeat.set(1 / 128, 1 / 128); // ShapeGeometry UVs are world metres
+  const m = new THREE.MeshStandardMaterial({ map: t, roughness: 0.97, metalness: 0, polygonOffset: true, polygonOffsetFactor: -0.5, polygonOffsetUnits: -2 });
+  withGrassDetail(m, blades, clumps);
+  disposables.push(t, m);
+  return m;
 }
 
 /* ------------------------------------------------------------ surroundings */
@@ -546,7 +592,7 @@ export interface Surroundings {
 }
 
 /** Venue dressing per field type (visual only): boards or fences, a stand, floodlights, trees, hills. */
-export function buildSurroundings(field: FieldDef): Surroundings {
+export function buildSurroundings(field: FieldDef, park = false): Surroundings {
   const g = new THREE.Group();
   const disp: { dispose(): void }[] = [];
   const m = runOff(field);
@@ -554,6 +600,12 @@ export function buildSurroundings(field: FieldDef): Surroundings {
   const big = L > 60;
   const fenced = field.template === 'tennis' || field.template === 'futsal';
   const gap = fenced ? m + 1.5 : m + 2.5;
+  if (park) {
+    // the simulator's open ground: no stadium, only trees and hills far off
+    trees(g, field, gap + (big ? 45 : 25), disp);
+    hills(g, L / 2, W / 2, disp);
+    return { group: g, dispose: () => disp.forEach((d) => d.dispose()) };
+  }
   perimeter(g, -gap, -gap, L + gap, W + gap, fenced ? 'fence' : 'boards', disp, field.template === 'tennis');
   const standLen = Math.min(L * 0.72, 90);
   grandstand(g, L / 2, W + gap + (fenced ? 2 : 4), standLen, big ? 12 : 5, disp);

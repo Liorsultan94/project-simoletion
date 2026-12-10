@@ -12,7 +12,7 @@ import {
 } from './drive.js';
 import { odometryStep, rk4Pose } from './kinematics.js';
 import { lineWidth, nozzleFlow, PaintHardware, paintSpeed } from './paint.js';
-import { MarkingMetrics, paintReport, type PaintReport } from './metrics.js';
+import { MarkingMetrics, paintReport, type ItemError, type PaintReport } from './metrics.js';
 
 export interface MissionResults extends PaintReport {
   rms: number;
@@ -24,6 +24,21 @@ export interface MissionResults extends PaintReport {
   estPaintL: number;
   paintedLen: number;
   lineLen: number;
+  /** Error per plan item, with the primitive ids it covers. */
+  items: (ItemError & { ids: string[]; length: number })[];
+  /** Error along the lines: [u, v, e, item] quads, field frame, every 5 cm [m]. */
+  trace: number[];
+  /** Where the mission time went [s]. */
+  timeSplit: TimeSplit;
+}
+
+/** Mission time by activity [s]. */
+export interface TimeSplit {
+  paint: number;
+  transit: number;
+  align: number;
+  /** Paused, waiting for pressure or for a fix. */
+  wait: number;
 }
 import { PaintRaster, TILE } from './raster.js';
 
@@ -126,6 +141,7 @@ export class Simulator {
   exec: MissionExecutor | null = null;
   readonly metrics = new MarkingMetrics();
   private missionT0 = 0;
+  private timeSplit: TimeSplit = { paint: 0, transit: 0, align: 0, wait: 0 };
   private missionV0 = 0;
   // site scan (decision 30)
   scan: ScanExecutor | null = null;
@@ -307,6 +323,7 @@ export class Simulator {
         if (!this.plan) return;
         this.exec = new MissionExecutor(this.plan, () => this.config, paintSpeed(this.config));
         this.metrics.reset();
+        this.timeSplit = { paint: 0, transit: 0, align: 0, wait: 0 };
         this.missionT0 = this.t;
         this.missionV0 = this.paint.emittedM3;
         this.paint.pumpOn = true;
@@ -539,7 +556,7 @@ export class Simulator {
     const vol = this.paint.step(this.t, dt);
     const nozzleF = worldToField(this.frame, bodyToWorld(this.truth, c.robot.nozzleOffset));
     if (vol > 0) this.raster.stamp(this.prevNozzleF, nozzleF, lineWidth(c), vol, this.truth.theta - this.frame.alpha);
-    if (this.paint.valveOpen && this.state === 'MARKING' && this.exec) this.metrics.sample(nozzleF, this.exec.paintPath(), dt);
+    if (this.paint.valveOpen && this.state === 'MARKING' && this.exec) this.metrics.sample(nozzleF, this.exec.paintPath(), dt, this.exec.index);
     this.prevNozzleF = nozzleF;
 
     // battery (spec ch. 13)
@@ -594,6 +611,11 @@ export class Simulator {
       this.state = 'PAUSED';
       this.paint.setValve(false, this.t);
       this.emit('fault', 'fault.tank_empty', 'Paint tank empty');
+    }
+    if (this.exec && !this.exec.done && (this.state === 'MARKING' || this.state === 'PAUSED' || this.state === 'READY')) {
+      const sub = this.exec.sub;
+      const k: keyof TimeSplit = this.state !== 'MARKING' ? 'wait' : sub === 'TRANSIT' ? 'transit' : sub === 'ALIGN' || sub === 'NEXT_ITEM' ? 'align' : 'paint';
+      this.timeSplit[k] += dtc;
     }
     if (this.state === 'READY' && this.pressureMeas >= 0.8 * c.pump.setPressureBar) {
       this.state = 'MARKING';
@@ -862,6 +884,9 @@ export class Simulator {
       estPaintL: this.plan.estPaintL,
       paintedLen: this.exec?.paintedLen ?? 0,
       lineLen: this.plan.totalPaintLen,
+      items: this.metrics.items().map((e) => ({ ...e, ids: this.plan?.items[e.index]?.ids ?? [], length: this.plan?.items[e.index]?.length ?? 0 })),
+      trace: this.metrics.trace,
+      timeSplit: { ...this.timeSplit },
     };
   }
 

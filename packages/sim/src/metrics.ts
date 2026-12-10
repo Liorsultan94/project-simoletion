@@ -5,6 +5,21 @@ import type { PaintRaster } from './raster.js';
  * Truth metrics of a marking run (spec ch. 17): distance of the true nozzle from the path it was
  * painting, sampled while the valve is open. Coverage is computed from the raster separately.
  */
+/** Error statistics of one plan item. */
+export interface ItemError {
+  /** Plan item index. */
+  index: number;
+  rms: number;
+  max: number;
+  /** Seconds sampled with the valve open. */
+  sampledS: number;
+}
+
+/** Spacing of the error trace along the line [m]. */
+export const TRACE_STEP = 0.05;
+/** Most points kept in the trace (about 300 m of line at 5 cm). */
+const TRACE_MAX = 6000;
+
 export class MarkingMetrics {
   private sum2 = 0;
   private sumT = 0;
@@ -13,6 +28,10 @@ export class MarkingMetrics {
   corner = 0;
   private lastPath: Path | null = null;
   private s = 0;
+  private per = new Map<number, { sum2: number; sumT: number; max: number }>();
+  /** Error along the painted lines: u, v (field frame, of the line point), error [m] and item index, flattened. */
+  trace: number[] = [];
+  private traceS = -Infinity;
 
   reset(): void {
     this.sum2 = 0;
@@ -21,12 +40,16 @@ export class MarkingMetrics {
     this.corner = 0;
     this.lastPath = null;
     this.s = 0;
+    this.per.clear();
+    this.trace = [];
+    this.traceS = -Infinity;
   }
 
-  sample(nozzle: Vec2, path: Path | null, dt: number): void {
+  sample(nozzle: Vec2, path: Path | null, dt: number, item = 0): void {
     if (!path) return;
     if (path !== this.lastPath) {
       this.lastPath = path;
+      this.traceS = -Infinity;
       // painting starts at the item's start: search near it (a full circle starts where it ends)
       this.s = path.project(nozzle, 0, Math.min(path.length, 0.5));
     } else {
@@ -39,6 +62,15 @@ export class MarkingMetrics {
     this.sum2 += d * d * dt;
     this.sumT += dt;
     this.max = Math.max(this.max, d);
+    const pi = this.per.get(item) ?? { sum2: 0, sumT: 0, max: 0 };
+    pi.sum2 += d * d * dt;
+    pi.sumT += dt;
+    pi.max = Math.max(pi.max, d);
+    this.per.set(item, pi);
+    if (this.s - this.traceS >= TRACE_STEP && this.trace.length < TRACE_MAX * 4) {
+      this.traceS = this.s;
+      this.trace.push(round4(r.p.x), round4(r.p.y), round4(d), item);
+    }
     // corners: the first and last 30 cm of each painted item (spec ch. 17)
     if (this.s < 0.3 || this.s > path.length - 0.3) this.corner = Math.max(this.corner, d);
   }
@@ -49,7 +81,15 @@ export class MarkingMetrics {
   get sampledS(): number {
     return this.sumT;
   }
+  /** Per-item error, in item order. */
+  items(): ItemError[] {
+    return [...this.per.entries()]
+      .sort((a, b) => a[0] - b[0])
+      .map(([index, p]) => ({ index, rms: p.sumT > 0 ? Math.sqrt(p.sum2 / p.sumT) : 0, max: p.max, sampledS: p.sumT }));
+  }
 }
+
+const round4 = (x: number) => Math.round(x * 1e4) / 1e4;
 
 export interface PaintReport {
   /** Share of the cells inside the lines (less 1.5 cm at each edge) with ≥ 50% of the target film. */
@@ -60,6 +100,8 @@ export interface PaintReport {
   thicknessMm: number;
   /** Stretches of ≥ 5 cm along a line centre with < 50% of the film. */
   gaps: number;
+  /** Coverage and gaps of each line/arc primitive, by primitive id. */
+  perId: Record<string, { coverage: number; gaps: number }>;
 }
 
 /** Quality of the paint on the ground against the field drawing (spec ch. 17), from the truth raster. */
@@ -71,6 +113,7 @@ export function paintReport(field: FieldDef, raster: PaintRaster, w: number, tar
   let ok = 0;
   let sumT = 0;
   let gaps = 0;
+  const perId: PaintReport['perId'] = {};
   const step = cell;
   for (const p of field.primitives) {
     if (p.kind === 'dot') {
@@ -80,6 +123,9 @@ export function paintReport(field: FieldDef, raster: PaintRaster, w: number, tar
     }
     const path = new Path([segFromPrimitive(p, false)]);
     let run = 0;
+    let pn = 0;
+    let pok = 0;
+    let pgaps = 0;
     for (let s = 0; s <= path.length; s += step) {
       const r = path.at(s);
       const nx = -Math.sin(r.theta);
@@ -90,17 +136,23 @@ export function paintReport(field: FieldDef, raster: PaintRaster, w: number, tar
         for (let d = -(w / 2 - 0.015); d <= w / 2 - 0.015 + 1e-9; d += step) {
           const th = raster.at(r.p.x + nx * d, r.p.y + ny * d);
           n++;
+          pn++;
           sumT += th;
-          if (th >= 0.5 * targetMm) ok++;
+          if (th >= 0.5 * targetMm) {
+            ok++;
+            pok++;
+          }
         }
         if (raster.at(r.p.x, r.p.y) < 0.5 * targetMm) run += step;
         else {
-          if (run >= 0.05) gaps++;
+          if (run >= 0.05) pgaps++;
           run = 0;
         }
       }
     }
-    if (run >= 0.05) gaps++;
+    if (run >= 0.05) pgaps++;
+    gaps += pgaps;
+    perId[p.id] = { coverage: pn ? pok / pn : 0, gaps: pgaps };
   }
   let total = 0;
   let out = 0;
@@ -108,5 +160,5 @@ export function paintReport(field: FieldDef, raster: PaintRaster, w: number, tar
     total += th;
     if (!band.has(`${i},${j}`)) out += th;
   }
-  return { coverage: n ? ok / n : 0, overspray: total ? out / total : 0, thicknessMm: n ? sumT / n : 0, gaps };
+  return { coverage: n ? ok / n : 0, overspray: total ? out / total : 0, thicknessMm: n ? sumT / n : 0, gaps, perId };
 }

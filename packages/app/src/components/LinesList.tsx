@@ -28,7 +28,7 @@ export function lineGroups(f: FieldDef | null): LineGroup[] {
   return [...by.values()];
 }
 
-const name = (key: string) => {
+export const lineName = (key: string) => {
   const k = `line.${key}`;
   const s = tk(k);
   return s === k ? key : s;
@@ -84,7 +84,7 @@ export function LinesList({ field, selected, onSelect }: { field: FieldDef | nul
                     <span className={`st ${st}`} title={tk(`lines.${st}`)} aria-label={tk(`lines.${st}`)} data-st={st}>
                       <Icon name="check" />
                     </span>
-                    <span className="nm">{name(g.key)}</span>
+                    <span className="nm">{lineName(g.key)}</span>
                     {g.length < 0.05 ? (
                       <span className="meta">
                         {g.count > 1 ? t('lines.points', { n: g.count }) : t('lines.point')}

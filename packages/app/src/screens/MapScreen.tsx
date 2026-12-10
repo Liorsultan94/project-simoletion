@@ -100,6 +100,7 @@ export function MapScreen() {
     }
   };
 
+  const simSite = useMemo(() => (isSim ? simGround(config) : null), [isSim, config]);
   const draw = useCallback(() => {
     cancelAnimationFrame(frame.current);
     frame.current = requestAnimationFrame(() => {
@@ -114,7 +115,7 @@ export function MapScreen() {
           sensor: scanning ? { x: pose.x + Math.sin(pose.theta) * config.scan.sideM, y: pose.y - Math.cos(pose.theta) * config.scan.sideM } : null,
         },
         guide: true,
-        ground: isSim ? simGround(config) : null,
+        ground: simSite,
         tracks: { pts: tracks, now: tel?.t ?? 0, fadeS: TRACK_FADE_S, halfTrack: config.robot.trackWidth / 2 },
         spraying: !!tel?.paint.valveOpen && (tel?.paint.flowLmin ?? 0) > 0,
         t: tel?.t ?? 0,
@@ -258,7 +259,13 @@ export function MapScreen() {
             </div>
           }
         >
-          <Stadium3D field={field} frame={fieldFrame} pose={pose} truth={tel?.truth ?? null} look={look} layers={layers} live paintVersion={paintVersion} onFail={() => setViewMode('2d')} />
+          <Stadium3D
+            field={field} frame={fieldFrame} pose={pose} truth={tel?.truth ?? null} look={look} layers={layers} live paintVersion={paintVersion}
+            site={simSite}
+            tracks={{ pts: tracks, now: tel?.t ?? 0, fadeS: TRACK_FADE_S, halfTrack: config.robot.trackWidth / 2 }}
+            spraying={!!tel?.paint.valveOpen && (tel?.paint.flowLmin ?? 0) > 0}
+            onFail={() => setViewMode('2d')}
+          />
         </Suspense>
       )}
 

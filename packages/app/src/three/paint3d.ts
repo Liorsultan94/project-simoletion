@@ -57,7 +57,6 @@ export class Paint3D {
     if (layer.version === this.version) return false;
     this.version = layer.version;
     const size = layer.tile * layer.cell;
-    const px = size / this.res;
     let changed = false;
     // tiles that were dropped (a new run) are cleared with the whole canvas
     if (this.drawn.size > layer.tiles.size || [...this.drawn.keys()].some((k) => !layer.tiles.has(k))) {
@@ -68,14 +67,18 @@ export class Paint3D {
     for (const [key, t] of layer.tiles) {
       if (this.drawn.get(key) === t.rev) continue;
       this.drawn.set(key, t.rev);
-      const x = (t.tx * size - this.u0) / this.res;
-      const yBottom = (this.v1 - t.ty * size) / this.res;
-      this.ctx.clearRect(Math.floor(x), Math.floor(yBottom - px), Math.ceil(px) + 1, Math.ceil(px) + 1);
+      // whole-pixel edges, computed the same way for both sides of a shared edge, so redrawing a
+      // tile (it dries, it gets more paint) never clears a strip of its neighbour
+      const x0 = Math.round((t.tx * size - this.u0) / this.res);
+      const x1 = Math.round(((t.tx + 1) * size - this.u0) / this.res);
+      const yTop = Math.round((this.v1 - (t.ty + 1) * size) / this.res);
+      const yBottom = Math.round((this.v1 - t.ty * size) / this.res);
+      this.ctx.clearRect(x0, yTop, x1 - x0, yBottom - yTop);
       // tile row 0 is its lowest v, the canvas grows downwards: draw it flipped
       this.ctx.save();
-      this.ctx.translate(x, yBottom);
+      this.ctx.translate(x0, yBottom);
       this.ctx.scale(1, -1);
-      this.ctx.drawImage(t.canvas, 0, 0, px, px);
+      this.ctx.drawImage(t.canvas, 0, 0, x1 - x0, yBottom - yTop);
       this.ctx.restore();
       changed = true;
     }

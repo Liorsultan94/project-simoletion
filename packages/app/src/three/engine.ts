@@ -6,12 +6,14 @@ import { GTAOPass } from 'three/addons/postprocessing/GTAOPass.js';
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 import { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js';
 import { VignetteShader } from 'three/addons/shaders/VignetteShader.js';
-import { fieldToWorld, type FieldDef, type FieldFrame, type Pose } from '@fm/core';
+import { fieldToWorld, type FieldDef, type FieldFrame, type Pose, type Vec2 } from '@fm/core';
 import type { Layers } from '../canvas/scene2d';
 import { stateColor, type RobotLook } from '../canvas/robot2d';
 import { bakeField } from './bake';
 import { buildLines, type Lines3D } from './lines3d';
 import { Paint3D } from './paint3d';
+import { Mist3D, siteMesh, Tracks3D } from './live3d';
+import type { TrackPoint } from '../store';
 
 /** Least time between two uploads of the sprayed-paint texture [ms]. */
 const PAINT_UPLOAD_MS = 600;
@@ -55,6 +57,11 @@ export class StadiumEngine {
   private paintTimer = 0;
   /** Live map: dashed guides and the sprayed paint instead of finished white lines. */
   live = false;
+  /** Live map in the simulator: the real grass area (world polygon) on bare soil. */
+  site: Vec2[] | null = null;
+  private siteMesh: THREE.Mesh | null = null;
+  private tracks: Tracks3D | null = null;
+  private mist = new Mist3D();
   private sky: THREE.Object3D | null = null;
   private composer: EffectComposer | null = null;
   private gtao: GTAOPass | null = null;
@@ -135,7 +142,7 @@ export class StadiumEngine {
     this.sun.shadow.normalBias = 0.03;
     this.sun.shadow.radius = 3;
     this.scene.add(this.sun, this.sun.target);
-    this.scene.add(this.fieldGroup);
+    this.scene.add(this.fieldGroup, this.mist.group);
 
     this.controls = new OrbitControls(this.camera, r.domElement);
     this.controls.enableDamping = true;
@@ -244,7 +251,7 @@ export class StadiumEngine {
 
   /** Rebuilds the ground texture, furniture and venue when the field (or what is shown of it) changes. */
   setField(field: FieldDef | null, frame: FieldFrame, layers: Layers, look: RobotLook): void {
-    const key = `${field ? JSON.stringify([field.template, field.params, field.primitives.length]) : 'none'}|${frame.A.x},${frame.A.y},${frame.alpha}|${layers.grass}${layers.preview}${layers.plan}${layers.furniture}${layers.paint}${this.live}`;
+    const key = `${field ? JSON.stringify([field.template, field.params, field.primitives.length]) : 'none'}|${frame.A.x},${frame.A.y},${frame.alpha}|${layers.grass}${layers.preview}${layers.plan}${layers.furniture}${layers.paint}${this.live}|${this.site ? this.site.map((p) => `${p.x.toFixed(2)},${p.y.toFixed(2)}`).join(';') : ''}`;
     if (key === this.fieldKey) return;
     const fieldChanged = field !== this.field || frame !== this.frame;
     this.fieldKey = key;
@@ -277,6 +284,16 @@ export class StadiumEngine {
       this.surroundings.dispose();
       this.surroundings = null;
     }
+    if (this.siteMesh) {
+      this.scene.remove(this.siteMesh);
+      this.siteMesh.geometry.dispose();
+      this.siteMesh = null;
+    }
+    if (this.tracks) {
+      this.scene.remove(this.tracks.mesh);
+      this.tracks.dispose();
+      this.tracks = null;
+    }
     const maxTex = this.renderer.capabilities.maxTextureSize;
     const bakePx = Math.min(maxTex, this.mobile ? 2048 : 4096);
     const baked = field ? bakeField(field, layers, bakePx, look) : null;
@@ -296,8 +313,24 @@ export class StadiumEngine {
         driveW: [ca * local[0]! - sa * local[1]!, sa * local[0]! + ca * local[1]!] as [number, number],
       };
     }
-    this.ground = buildGround(baked, look, aniso, stripes);
+    const onSoil = this.live && !!this.site && this.site.length >= 3;
+    this.ground = buildGround(baked, look, aniso, stripes, onSoil);
     this.fieldGroup.add(this.ground.group);
+    if (onSoil && this.ground.turf) {
+      this.siteMesh = siteMesh(this.site!, this.ground.turf);
+      this.scene.add(this.siteMesh);
+    }
+    if (this.live && field) {
+      // wheel tracks: anywhere on the field, the grass area and a margin round them
+      const pts = [...this.site ?? [], ...[[0, 0], [field.length, 0], [field.length, field.width], [0, field.width]].map(([u, v]) => fieldToWorld(frame, { x: u!, y: v! }))];
+      const m = 4;
+      const rect: [number, number, number, number] = [
+        Math.min(...pts.map((p) => p.x)) - m, Math.min(...pts.map((p) => p.y)) - m,
+        Math.max(...pts.map((p) => p.x)) + m, Math.max(...pts.map((p) => p.y)) + m,
+      ];
+      this.tracks = new Tracks3D(rect, Math.min(maxTex, this.mobile ? 1024 : 2048));
+      this.scene.add(this.tracks.mesh);
+    }
     if (field && this.live) {
       if (layers.preview || layers.plan) {
         this.lines = buildLines(field, { paint: false, plan: true }, aniso);
@@ -317,7 +350,7 @@ export class StadiumEngine {
       this.fieldGroup.add(this.furniture);
     }
     if (field && layers.grass) {
-      this.surroundings = buildSurroundings(field);
+      this.surroundings = buildSurroundings(field, onSoil);
       this.fieldGroup.add(this.surroundings.group);
     }
 
@@ -344,6 +377,19 @@ export class StadiumEngine {
     }
     this.paintAt = now;
     if (this.paint?.update(paintLayer)) this.dirty = true;
+  }
+
+  /**
+   * Live extras: wheel tracks pressed into the turf (fading with age) and the paint mist while the
+   * valve is open (decision 34).
+   */
+  setLive(tracks: ReadonlyArray<TrackPoint>, now: number, halfTrack: number, fadeS: number, spraying: boolean): void {
+    if (this.tracks?.update(tracks, now, halfTrack, fadeS)) this.dirty = true;
+    if (this.mist.on !== spraying) {
+      this.mist.on = spraying;
+      this.mist.update(this.pose, performance.now() / 1000);
+      this.dirty = true;
+    }
   }
 
   setRobot(pose: Pose, look: RobotLook, show: boolean, truth: Pose | null, showTruth: boolean): void {
@@ -479,6 +525,11 @@ export class StadiumEngine {
         this.dirty = true;
       }
     }
+    if (this.mist.on) {
+      // the droplets move every frame while spraying
+      this.mist.update(this.pose, now / 1000);
+      this.dirty = true;
+    }
     this.controls.update();
     if (!this.dirty) return;
     this.dirty = false;
@@ -539,6 +590,9 @@ export class StadiumEngine {
     this.ground?.dispose();
     this.lines?.dispose();
     this.paint?.dispose();
+    this.tracks?.dispose();
+    this.siteMesh?.geometry.dispose();
+    this.mist.dispose();
     clearTimeout(this.paintTimer);
     if (this.furniture) disposeGroup(this.furniture);
     this.surroundings?.dispose();

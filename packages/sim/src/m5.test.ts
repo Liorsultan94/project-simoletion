@@ -150,6 +150,35 @@ describe('M5 acceptance (spec ch. 19): full futsal on the true pose', () => {
     expect(Math.abs(r.timeS - r.estTimeS) / r.estTimeS).toBeLessThan(0.1);
     expect(Math.abs(r.paintL - r.estPaintL) / r.estPaintL).toBeLessThan(0.15);
   });
+  it('breaks the results down per line, along the line and by time', () => {
+    const r = sim.results()!;
+    // per item: every painted path item has its own error, no worse than the run's
+    expect(r.items.length).toBeGreaterThan(0);
+    for (const it of r.items) {
+      expect(it.ids.length).toBeGreaterThan(0);
+      expect(it.max).toBeLessThanOrEqual(r.max + 1e-12);
+    }
+    // per primitive coverage, and the gaps add up
+    const ids = Object.keys(r.perId);
+    expect(ids.length).toBeGreaterThan(0);
+    expect(ids.reduce((a, k) => a + r.perId[k]!.gaps, 0)).toBe(r.gaps);
+    // the trace: quads, about one point per 5 cm of painted line, errors within the max
+    expect(r.trace.length % 4).toBe(0);
+    const pts = r.trace.length / 4;
+    expect(pts).toBeGreaterThan(0.6 * (r.paintedLen / 0.05));
+    for (let i = 2; i < r.trace.length; i += 4) {
+      expect(r.trace[i]!).toBeLessThanOrEqual(r.max + 1e-4);
+      expect(r.items.some((it) => it.index === r.trace[i + 1])).toBe(true);
+    }
+    // time: the parts add up to the mission time, and most of it is painting or driving
+    const ts = r.timeSplit;
+    const sum = ts.paint + ts.transit + ts.align + ts.wait;
+    // (timeS keeps counting after DONE until the results are read)
+    expect(sum).toBeLessThanOrEqual(r.timeS + 0.05);
+    expect(sum).toBeGreaterThan(0.97 * r.timeS);
+    expect(ts.paint).toBeGreaterThan(0);
+    expect(ts.transit).toBeGreaterThan(0);
+  });
 });
 
 describe('mission states (spec ch. 12)', () => {
