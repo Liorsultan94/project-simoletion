@@ -84,3 +84,9 @@ test('map side panels: robot card, status tabs, telemetry and events', async ({ 
   await expect(page.getByText('הגרף יתמלא כשהסימולציה או הרובוט ישלחו נתונים')).toBeVisible();
   await expect(page.getByText('אין אירועים עדיין')).toBeVisible();
 });
+
+test('top bar shows battery percent and paint left in the tank', async ({ page }) => {
+  await expect(page.getByTestId('gauge-battery')).toContainText('100%');
+  await expect(page.getByTestId('gauge-tank')).toContainText('10.0/10 L');
+  await expect(page.getByTestId('gauge-tank')).toContainText('100%');
+});
