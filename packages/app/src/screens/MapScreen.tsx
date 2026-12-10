@@ -1,10 +1,16 @@
-import { lazy, Suspense, useCallback, useEffect, useRef, useState } from 'react';
+import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useApp } from '../store';
 import { useCurrentField } from '../store/field';
 import { t } from '../i18n';
 import { Icon } from '../components/Icon';
 import { TelemetryStrip } from '../components/TelemetryStrip';
 import { EventsPanel, Inspector, RobotCard } from '../components/Inspector';
+import { LayersMenu } from '../components/LayersMenu';
+import { LinesList, lineGroups } from '../components/LinesList';
+import { StageBar } from '../components/StageBar';
+import { MainAction } from '../components/MainAction';
+import { BottomSheet } from '../components/BottomSheet';
+import { useWide } from '../hooks/useMedia';
 import { zoomAt, type Camera } from '../canvas/camera';
 import { fitCamera, renderScene, type Layers, type Viewport } from '../canvas/scene2d';
 import { drawOverlay } from '../canvas/overlay';
@@ -12,15 +18,6 @@ import { drawOverlay } from '../canvas/overlay';
 const Stadium3D = lazy(() => import('../three/Stadium3D'));
 const BOOT_KEY = 'fm.map.3d.booting'; // same key as in three/Stadium3D (kept here so the 3D chunk stays lazy)
 
-type LayerKey = keyof Layers;
-const LAYERS: { key: LayerKey; color: string }[] = [
-  { key: 'preview', color: '#ffffff' },
-  { key: 'plan', color: '#ffd166' },
-  { key: 'furniture', color: '#c8d1de' },
-  { key: 'robot', color: '#f07c1e' },
-  { key: 'truth', color: '#c9b8ff' },
-  { key: 'grass', color: '#3f8f3a' },
-];
 
 const VIEW_KEY = 'fm.map.view';
 
@@ -61,6 +58,13 @@ export function MapScreen() {
   const fieldFrame = useApp((s) => s.fieldFrame);
   const parked = useApp((s) => s.parkedPose);
   const field = useCurrentField();
+  const wide = useWide();
+  const [sel, setSel] = useState<string | null>(null);
+  const highlight = useMemo(() => {
+    const g = sel ? lineGroups(field).find((x) => x.key === sel) : undefined;
+    return g ? new Set(g.ids) : null;
+  }, [sel, field]);
+  useEffect(() => setSel(null), [field]);
 
   const pose = tel?.pose ? { x: tel.pose.x, y: tel.pose.y, theta: tel.pose.theta } : parked;
   const look = {
@@ -91,11 +95,11 @@ export function MapScreen() {
       const ctx = c?.getContext('2d');
       if (!c || !ctx || vpRef.current.w === 0) return;
       renderScene(ctx, camRef.current, vpRef.current, {
-        field, frame: fieldFrame, robot: pose, truth: tel?.truth ?? null, look, layers,
+        field, frame: fieldFrame, robot: pose, truth: tel?.truth ?? null, look, layers, highlight,
       });
       drawOverlay(ctx, camRef.current, vpRef.current);
     });
-  }, [field, fieldFrame, layers, pose.x, pose.y, pose.theta, tel?.truth, look.state, look.tank, config]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [field, fieldFrame, layers, highlight, pose.x, pose.y, pose.theta, tel?.truth, look.state, look.tank, config]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const fit = useCallback(() => {
     if (!field) {
@@ -103,7 +107,7 @@ export function MapScreen() {
       return;
     }
     const narrow = vpRef.current.w < 600;
-    camRef.current = fitCamera(field, fieldFrame, vpRef.current, narrow ? { top: 96, bottom: 16, side: 56 } : { top: 60, bottom: 24, side: 64 });
+    camRef.current = fitCamera(field, fieldFrame, vpRef.current, narrow ? { top: 64, bottom: 200, side: 56 } : { top: 60, bottom: 24, side: 64 });
   }, [field, fieldFrame, pose.x, pose.y]);
 
   // resize
@@ -209,13 +213,21 @@ export function MapScreen() {
   };
 
   return (
-    <div className="map-page" data-testid="screen-map">
+    <div className={`map-page ${wide ? 'wide' : 'phone'}`} data-testid="screen-map">
     <div className="map-main">
+    {wide && <StageBar />}
     <div className="map-wrap">
       {view === '2d' ? (
         <canvas ref={canvasRef} className="map-canvas" aria-label={t('map.title')} data-testid="map-canvas" />
       ) : (
-        <Suspense fallback={<div className="map-loading">{t('map.loading3d')}</div>}>
+        <Suspense
+          fallback={
+            <div className="map-loading" role="status">
+              <span className="spinner" aria-hidden="true" />
+              <span>{t('map.loading3d')}</span>
+            </div>
+          }
+        >
           <Stadium3D field={field} frame={fieldFrame} pose={pose} truth={tel?.truth ?? null} look={look} layers={layers} onFail={() => setViewMode('2d')} />
         </Suspense>
       )}
@@ -229,20 +241,7 @@ export function MapScreen() {
             {t('map.view.3d')}
           </button>
         </div>
-        <div className="map-layers" role="group" aria-label={t('map.layers')}>
-          {LAYERS.map((l) => (
-            <button
-              key={l.key}
-              type="button"
-              className="layer-pill"
-              aria-pressed={layers[l.key]}
-              onClick={() => setLayers((s) => ({ ...s, [l.key]: !s[l.key] }))}
-            >
-              <span className="sw" style={{ background: l.color }} />
-              {t(`map.layer.${l.key}`)}
-            </button>
-          ))}
-        </div>
+        <LayersMenu layers={layers} onToggle={(k) => setLayers((st) => ({ ...st, [k]: !st[k] }))} />
       </div>
 
       {view === '2d' && (
@@ -285,13 +284,31 @@ export function MapScreen() {
       )}
 
     </div>
-    <TelemetryStrip />
+    {wide && <TelemetryStrip />}
     </div>
-    <aside className="map-side">
-      <RobotCard hasField={!!field} />
-      <Inspector />
-      <EventsPanel />
-    </aside>
+    {wide ? (
+      <aside className="map-side">
+        <RobotCard />
+        <LinesList field={field} selected={sel} onSelect={setSel} />
+        <Inspector />
+        <EventsPanel />
+      </aside>
+    ) : (
+      <BottomSheet
+        peek={
+          <>
+            <StageBar compact />
+            <MainAction compact />
+          </>
+        }
+      >
+        <RobotCard showAction={false} />
+        <LinesList field={field} selected={sel} onSelect={setSel} />
+        <Inspector />
+        <TelemetryStrip />
+        <EventsPanel />
+      </BottomSheet>
+    )}
     </div>
   );
 }

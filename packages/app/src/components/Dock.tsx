@@ -19,6 +19,11 @@ export function EStopButton() {
       aria-label={t('estop.label')}
       title={t('estop.label')}
       onClick={() => {
+        try {
+          navigator.vibrate?.([120, 60, 120]);
+        } catch {
+          /* no vibration motor */
+        }
         estop();
         toast(t('estop.sent'), 'danger');
       }}

@@ -37,6 +37,7 @@ export default function Stadium3D({ field, frame, pose, truth = null, look, laye
   const engineRef = useRef<StadiumEngine | null>(null);
   const [preset, setPreset] = useState<CamPreset | null>('broadcast');
   const [failed, setFailed] = useState(false);
+  const [ready, setReady] = useState(false);
 
   useEffect(() => {
     const host = hostRef.current;
@@ -51,18 +52,21 @@ export default function Stadium3D({ field, frame, pose, truth = null, look, laye
       return;
     }
     engine.onPresetChange = (p) => setPreset(p);
-    engine.onReady = () => store.del(BOOT_KEY);
+    engine.onReady = () => {
+      store.del(BOOT_KEY);
+      setReady(true);
+    };
     engine.onFail = () => {
       store.del(BOOT_KEY);
       setFailed(true);
     };
     engineRef.current = engine;
-    // the mission card covers the bottom of the map
-    const card = host.parentElement?.querySelector('.map-bottom');
+    // on phones the collapsed bottom sheet covers the bottom of the map
+    const card = host.closest('.map-page')?.querySelector('.sheet-peek') ?? null;
     const inset = () => {
       const h = host.clientHeight;
-      const c = card?.getBoundingClientRect().height ?? 0;
-      engine.setBottomInset(h > 0 ? Math.min(0.45, (c + 12) / h) : 0);
+      const c = card ? card.getBoundingClientRect().height + 28 : 0;
+      engine.setBottomInset(h > 0 ? Math.min(0.45, c / h) : 0);
     };
     inset();
     const ro = card ? new ResizeObserver(inset) : null;
@@ -120,6 +124,7 @@ export default function Stadium3D({ field, frame, pose, truth = null, look, laye
   return (
     <>
       <div ref={hostRef} className="three-host" data-testid="map-3d" aria-label={t('map.view.3d')} />
+      {!ready && <Loading3D />}
       <div className="map-tools">
         <div className="group">
           <button type="button" aria-label={t('map.zoomIn')} title={t('map.zoomIn')} onClick={() => engineRef.current?.zoom(1 / 1.5)}>
@@ -147,5 +152,14 @@ export default function Stadium3D({ field, frame, pose, truth = null, look, laye
         </div>
       </div>
     </>
+  );
+}
+
+export function Loading3D() {
+  return (
+    <div className="map-loading" role="status">
+      <span className="spinner" aria-hidden="true" />
+      <span>{t('map.loading3d')}</span>
+    </div>
   );
 }

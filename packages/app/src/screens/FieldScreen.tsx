@@ -320,7 +320,7 @@ export function FieldScreen() {
             </div>
           </section>
 
-          <section className="card">
+          <section className="card" id="field-origin">
             <h2>
               <Icon name="pin" width={18} height={18} /> {t('field.origin.title')} <Soon m="M3" />
             </h2>

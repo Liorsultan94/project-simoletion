@@ -76,7 +76,8 @@ test('map canvas renders', async ({ page }) => {
   expect(size).toBeGreaterThan(0);
 });
 
-test('map side panels: robot card, status tabs, telemetry and events', async ({ page }) => {
+test('map side panels: robot card, status tabs, telemetry and events', async ({ page, isMobile }) => {
+  if (isMobile) await page.getByTestId('sheet-handle').click();
   await expect(page.getByText('רובוט הסימון')).toBeVisible();
   await expect(page.getByRole('tab', { name: 'מצב' })).toHaveAttribute('aria-selected', 'true');
   await page.getByRole('tab', { name: 'תקלות' }).click();

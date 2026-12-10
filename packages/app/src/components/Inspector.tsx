@@ -1,61 +1,51 @@
 import { useState } from 'react';
 import { useApp } from '../store';
-import { t, tk } from '../i18n';
 import { Icon } from './Icon';
+import { t, tk } from '../i18n';
 import { RobotGlyph } from './RobotGlyph';
+import { MainAction } from './MainAction';
 
 const none = () => t('common.none');
 const deg = (r: number) => ((((r * 180) / Math.PI) % 360) + 360) % 360;
 
-/** Robot card with mission controls. */
-export function RobotCard({ hasField }: { hasField: boolean }) {
+/** Robot card: state ring around the robot, progress ring, and the main action. */
+export function RobotCard({ showAction = true }: { showAction?: boolean }) {
   const tel = useApp((s) => s.telemetry);
   const estop = useApp((s) => s.estopLatched);
-  const go = useApp((s) => s.go);
   const state = estop ? 'ESTOP' : tel?.state;
-  const progress = tel?.mission?.progress ?? 0;
-  const hasPlan = false; // planner arrives in M5
-  const tone = state === 'ESTOP' || state === 'FAULT' ? 'bad' : state === 'MARKING' ? 'ok' : state ? 'idle' : 'off';
+  const progress = Math.max(0, Math.min(1, tel?.mission?.progress ?? 0));
+  const tone =
+    state === 'ESTOP' || state === 'FAULT' ? 'bad'
+    : state === 'MARKING' ? 'ok'
+    : state === 'PAUSED' || state === 'WAIT_RTK' ? 'warn'
+    : state ? 'idle' : 'off';
+  const R = 44, C = 2 * Math.PI * R;
 
   return (
-    <section className="panel robot-card">
+    <section className={`panel robot-card tone-${tone}`}>
       <div className="robot-row">
-        <RobotGlyph size={68} />
+        <div className="robot-ring">
+          <svg viewBox="0 0 100 100" aria-hidden="true">
+            <circle cx="50" cy="50" r={R} className="track" />
+            <circle cx="50" cy="50" r={R} className="prog" strokeDasharray={`${C * progress} ${C}`} transform="rotate(-90 50 50)" />
+          </svg>
+          <span className="robot-pic">
+            <RobotGlyph size={54} />
+          </span>
+          {state === 'MARKING' && <span className="pulse" aria-hidden="true" />}
+        </div>
         <div className="robot-meta">
           <b>{t('app.robot')}</b>
           <span className={`robot-state ${tone}`}>
             <i />
             {state ? tk(`state.${state}`) : t('insp.offline')}
           </span>
-          <div className="progress" aria-label={t('insp.progress')}>
-            <i style={{ width: `${Math.round(progress * 100)}%` }} />
-          </div>
+          <span className="robot-pct">
+            <b className="num">{Math.round(progress * 100)}%</b> {t('insp.progress')}
+          </span>
         </div>
       </div>
-
-      {!hasPlan && (
-        <div className="robot-hint">
-          <p>
-            <b>{hasField ? t('map.noPlan.title') : t('map.empty.title')}</b>
-            {hasField ? t('map.noPlan.body') : t('map.empty.body')}
-          </p>
-          <button type="button" className="btn sm" onClick={() => go('field')}>
-            {t('map.empty.cta')}
-          </button>
-        </div>
-      )}
-
-      <div className="mission-actions">
-        <button type="button" className="btn primary" disabled>
-          <Icon name="play" /> {t('map.start')}
-        </button>
-        <button type="button" className="btn" disabled>
-          <Icon name="pause" /> {t('map.pause')}
-        </button>
-        <button type="button" className="btn" disabled>
-          <Icon name="x" /> {t('map.abort')}
-        </button>
-      </div>
+      {showAction && <MainAction />}
     </section>
   );
 }
@@ -67,6 +57,8 @@ export function Inspector() {
   const tel = useApp((s) => s.telemetry);
   const events = useApp((s) => s.events);
   const [tab, setTab] = useState<Tab>('status');
+  const connected = useApp((s) => s.transport.kind !== 'none');
+  const go = useApp((s) => s.go);
   const faults = events.filter((e) => e.level === 'fault');
 
   const rows: [string, string][] = [
@@ -89,7 +81,31 @@ export function Inspector() {
           </button>
         ))}
       </div>
-      {tab === 'status' && (
+      {tab === 'status' && !tel && !connected && (
+        <div className="offline">
+          <span className="offline-ic">
+            <Icon name="wifiOff" />
+          </span>
+          <b>{t('insp.offline.title')}</b>
+          <p>{t('insp.offline.body')}</p>
+          <button type="button" className="btn sm" onClick={() => go('sim')}>
+            {t('insp.offline.cta')}
+          </button>
+        </div>
+      )}
+      {tab === 'status' && !tel && connected && (
+        <dl className="prows" aria-busy="true" aria-label={t('insp.waiting')}>
+          {rows.map(([k]) => (
+            <div key={k}>
+              <dt>{k}</dt>
+              <dd>
+                <span className="skel" />
+              </dd>
+            </div>
+          ))}
+        </dl>
+      )}
+      {tab === 'status' && tel && (
         <dl className="prows">
           {rows.map(([k, v]) => (
             <div key={k}>

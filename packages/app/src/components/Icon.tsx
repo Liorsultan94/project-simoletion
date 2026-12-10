@@ -81,6 +81,14 @@ const paths: Record<string, ReactNode> = {
     </>
   ),
   x: <path d="M6 6l12 12M18 6 6 18" />,
+  check: <path d="m5 12.5 4.5 4.5L19 7.5" />,
+  wifiOff: (
+    <>
+      <path d="M4 9a12 12 0 0 1 16 0M7 12.5a7.5 7.5 0 0 1 10 0" />
+      <circle cx="12" cy="16.5" r="1.2" />
+      <path d="M3.5 3.5l17 17" />
+    </>
+  ),
   chevron: <path d="m6 9 6 6 6-6" />,
   download: (
     <>

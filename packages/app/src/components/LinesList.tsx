@@ -1,0 +1,93 @@
+import { useMemo } from 'react';
+import { primitiveLength, type FieldDef } from '@fm/core';
+import { useApp } from '../store';
+import { t, tk } from '../i18n';
+import { Icon } from './Icon';
+
+export interface LineGroup {
+  key: string;
+  ids: string[];
+  length: number;
+  count: number;
+}
+
+/** 'penalty-area-w-2' → 'penalty-area': numbered parts and both ends of the field share one row. */
+const groupKey = (id: string) => id.replace(/-s?\d+$/, '').replace(/-(w|e)$/, '');
+
+export function lineGroups(f: FieldDef | null): LineGroup[] {
+  if (!f) return [];
+  const by = new Map<string, LineGroup>();
+  for (const p of f.primitives) {
+    const key = groupKey(p.id);
+    const g = by.get(key) ?? { key, ids: [], length: 0, count: 0 };
+    g.ids.push(p.id);
+    g.length += primitiveLength(p);
+    g.count++;
+    by.set(key, g);
+  }
+  return [...by.values()];
+}
+
+const name = (key: string) => {
+  const k = `line.${key}`;
+  const s = tk(k);
+  return s === k ? key : s;
+};
+
+/** What will be painted, one row per kind of line; a row can be highlighted on the map. */
+export function LinesList({ field, selected, onSelect }: { field: FieldDef | null; selected: string | null; onSelect: (key: string | null) => void }) {
+  const groups = useMemo(() => lineGroups(field), [field]);
+  const mission = useApp((s) => s.telemetry?.mission);
+  const total = groups.reduce((a, g) => a + g.length, 0);
+  const painted = mission?.paintedLen ?? 0;
+
+  return (
+    <section className="panel lines-panel">
+      <div className="panel-head">
+        <h3>{t('lines.title')}</h3>
+        <span className="muted num">
+          {Math.round(painted)} / {Math.round(total)} m
+        </span>
+      </div>
+      {groups.length === 0 ? (
+        <p className="pempty">{t('lines.empty')}</p>
+      ) : (
+        <>
+          <ul className="lines" role="listbox" aria-label={t('lines.title')}>
+            {groups.map((g) => {
+              const on = selected === g.key;
+              return (
+                <li key={g.key}>
+                  <button
+                    type="button"
+                    role="option"
+                    aria-selected={on}
+                    className={on ? 'on' : ''}
+                    onClick={() => onSelect(on ? null : g.key)}
+                    data-testid={`line-${g.key}`}
+                  >
+                    <span className="st todo" title={t('lines.todo')} aria-label={t('lines.todo')}>
+                      <Icon name="check" />
+                    </span>
+                    <span className="nm">{name(g.key)}</span>
+                    {g.length < 0.05 ? (
+                      <span className="meta">
+                        {g.count > 1 ? t('lines.points', { n: g.count }) : t('lines.point')}
+                      </span>
+                    ) : (
+                      <span className="meta num">
+                        {g.count > 1 ? `${g.count} × ` : ''}
+                        {g.length >= 10 ? Math.round(g.length) : g.length.toFixed(1)} m
+                      </span>
+                    )}
+                  </button>
+                </li>
+              );
+            })}
+          </ul>
+          <p className="lines-hint">{t('lines.hint')}</p>
+        </>
+      )}
+    </section>
+  );
+}

@@ -20,6 +20,8 @@ export interface Layers {
 
 export interface Scene {
   field: FieldDef | null;
+  /** Primitive ids to emphasise (the line chosen in the lines list). */
+  highlight?: ReadonlySet<string> | null;
   frame: FieldFrame;
   robot: Pose | null;
   truth?: Pose | null;
@@ -48,7 +50,7 @@ export function runOff(f: FieldDef): number {
 
 const pathCache = new WeakMap<FieldDef, { strokes: Path2D; dots: Path2D }>();
 
-function appendPrimitive(path: Path2D, p: Primitive): void {
+export function appendPrimitive(path: Path2D, p: Primitive): void {
   if (p.kind === 'line') {
     path.moveTo(p.p0.x, p.p0.y);
     path.lineTo(p.p1.x, p.p1.y);
@@ -468,6 +470,32 @@ function drawLight(ctx: CanvasRenderingContext2D, vp: Viewport): void {
   ctx.fillRect(0, 0, w, h);
 }
 
+function drawHighlight(ctx: CanvasRenderingContext2D, cam: Camera, scene: Scene): void {
+  const f = scene.field!;
+  const path = new Path2D();
+  for (const p of f.primitives) {
+    if (!scene.highlight!.has(p.id)) continue;
+    if (p.kind === 'dot') {
+      const r = Math.max(p.r, f.lineWidth / 2) + 4 / cam.scale;
+      path.moveTo(p.p.x + r, p.p.y);
+      path.arc(p.p.x, p.p.y, r, 0, Math.PI * 2);
+    } else appendPrimitive(path, p);
+  }
+  const px = 1 / cam.scale;
+  ctx.save();
+  ctx.translate(scene.frame.A.x, scene.frame.A.y);
+  ctx.rotate(scene.frame.alpha);
+  ctx.lineCap = 'round';
+  ctx.lineJoin = 'round';
+  ctx.strokeStyle = 'rgba(45, 212, 191, 0.35)';
+  ctx.lineWidth = Math.max(f.lineWidth * 3, 10 * px);
+  ctx.stroke(path);
+  ctx.strokeStyle = '#2dd4bf';
+  ctx.lineWidth = Math.max(f.lineWidth * 1.2, 3 * px);
+  ctx.stroke(path);
+  ctx.restore();
+}
+
 /* ---------------------------------------------------------------- scene */
 
 export function renderScene(ctx: CanvasRenderingContext2D, cam: Camera, vp: Viewport, scene: Scene, opts: { lighting?: boolean; stripes?: boolean } = {}): void {
@@ -484,6 +512,7 @@ export function renderScene(ctx: CanvasRenderingContext2D, cam: Camera, vp: View
     if (scene.layers.preview) drawLines(ctx, cam, scene, 'paint');
     if (scene.layers.furniture) drawFurniture(ctx, cam, scene);
     if (scene.layers.plan) drawLines(ctx, cam, scene, 'plan');
+    if (scene.highlight?.size) drawHighlight(ctx, cam, scene);
   }
   if (scene.layers.grass && opts.lighting !== false) drawLight(ctx, vp);
   if (scene.layers.truth && scene.truth) drawRobot(ctx, cam, vp, scene.truth, scene.look, { ghost: true });
