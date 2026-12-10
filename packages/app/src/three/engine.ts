@@ -1,0 +1,402 @@
+import * as THREE from 'three';
+import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+import { fieldToWorld, type FieldDef, type FieldFrame, type Pose } from '@fm/core';
+import type { Layers } from '../canvas/scene2d';
+import { stateColor, type RobotLook } from '../canvas/robot2d';
+import { bakeField } from './bake';
+import { buildFurniture, disposeGroup } from './furniture3d';
+import { buildGround, buildSurroundings, createSky, SUN_DIR, type Ground, type Surroundings } from './environment';
+import { buildRobot, type Robot3D } from './robot3d';
+
+export type CamPreset = 'broadcast' | 'top' | 'end' | 'robot';
+
+const BASE_FOV = 40;
+
+const ease = (t: number) => (t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2);
+
+interface Flight {
+  p0: THREE.Vector3;
+  t0: THREE.Vector3;
+  p1: THREE.Vector3;
+  t1: THREE.Vector3;
+  start: number;
+  dur: number;
+}
+
+/**
+ * Imperative three.js scene for the 3D map. World = ENU metres with z up; the field and its
+ * dressing live in a group placed by the field frame, the robot lives in world coordinates.
+ */
+export class StadiumEngine {
+  readonly renderer: THREE.WebGLRenderer;
+  private scene = new THREE.Scene();
+  private camera = new THREE.PerspectiveCamera(40, 1, 0.1, 6000);
+  private controls: OrbitControls;
+  private sun: THREE.DirectionalLight;
+  private fieldGroup = new THREE.Group();
+  private ground: Ground | null = null;
+  private furniture: THREE.Group | null = null;
+  private surroundings: Surroundings | null = null;
+  private robot: Robot3D | null = null;
+  private ghost: Robot3D | null = null;
+  private robotGeoKey = '';
+  private field: FieldDef | null = null;
+  private frame: FieldFrame = { A: { x: 0, y: 0 }, alpha: 0 };
+  private fieldKey = '';
+  private pose: Pose = { x: 0, y: 0, theta: 0 };
+  private followPrev: THREE.Vector3 | null = null;
+  private flight: Flight | null = null;
+  private preset: CamPreset = 'broadcast';
+  private dirty = true;
+  private raf = 0;
+  private ro: ResizeObserver;
+  private pmrem: THREE.PMREMGenerator;
+  private envRT: THREE.WebGLRenderTarget | null = null;
+  private mobile: boolean;
+  private venueCenter = new THREE.Vector3();
+  private venueHalf = 60;
+  private shadowKey = '';
+  /** Fraction of the viewport height covered by UI at the bottom (the mission card). */
+  bottomInset = 0;
+  onPresetChange: ((p: CamPreset | null) => void) | null = null;
+
+  constructor(private host: HTMLElement) {
+    this.mobile = Math.min(window.innerWidth, window.innerHeight) < 600;
+    const r = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
+    r.setPixelRatio(Math.min(window.devicePixelRatio || 1, this.mobile ? 1.75 : 2));
+    r.toneMapping = THREE.ACESFilmicToneMapping;
+    r.toneMappingExposure = 0.86;
+    r.outputColorSpace = THREE.SRGBColorSpace;
+    r.shadowMap.enabled = true;
+    r.shadowMap.type = THREE.PCFSoftShadowMap;
+    r.domElement.className = 'map-canvas';
+    r.domElement.setAttribute('data-testid', 'map-3d-canvas');
+    host.appendChild(r.domElement);
+    this.renderer = r;
+
+    this.camera.up.set(0, 0, 1);
+    const sky = createSky();
+    this.scene.add(sky);
+    // image-based lighting from the same sky
+    this.pmrem = new THREE.PMREMGenerator(r);
+    const envScene = new THREE.Scene();
+    const envSky = createSky();
+    envScene.add(envSky);
+    this.envRT = this.pmrem.fromScene(envScene, 0.02);
+    this.scene.environment = this.envRT.texture;
+    this.scene.environmentIntensity = 0.55;
+    envSky.geometry.dispose();
+    envSky.material.dispose();
+    this.scene.fog = new THREE.FogExp2(0xc4d4e2, 0.0011);
+
+    const hemi = new THREE.HemisphereLight(0xcfe3ff, 0x40562c, 0.45);
+    hemi.position.set(0, 0, 1);
+    this.scene.add(hemi);
+    this.sun = new THREE.DirectionalLight(0xfff0d8, 3.1);
+    this.sun.castShadow = true;
+    const sm = this.mobile ? 2048 : 4096;
+    this.sun.shadow.mapSize.set(sm, sm);
+    this.sun.shadow.bias = -0.00025;
+    this.sun.shadow.normalBias = 0.03;
+    this.sun.shadow.radius = 3;
+    this.scene.add(this.sun, this.sun.target);
+    this.scene.add(this.fieldGroup);
+
+    this.controls = new OrbitControls(this.camera, r.domElement);
+    this.controls.enableDamping = true;
+    this.controls.dampingFactor = 0.09;
+    this.controls.maxPolarAngle = Math.PI / 2 - 0.04;
+    this.controls.minDistance = 0.7;
+    this.controls.maxDistance = 900;
+    this.controls.screenSpacePanning = false;
+    this.controls.addEventListener('change', () => (this.dirty = true));
+    this.controls.addEventListener('start', () => {
+      this.flight = null;
+      if (this.preset !== 'robot') this.onPresetChange?.(null);
+    });
+
+    this.ro = new ResizeObserver(() => this.resize());
+    this.ro.observe(host);
+    this.resize();
+    const loop = () => {
+      this.raf = requestAnimationFrame(loop);
+      this.tick();
+    };
+    loop();
+  }
+
+  private resize(): void {
+    const w = this.host.clientWidth;
+    const h = this.host.clientHeight;
+    if (w === 0 || h === 0) return;
+    this.renderer.setSize(w, h, false);
+    this.camera.aspect = w / h;
+    this.applyViewOffset();
+    this.dirty = true;
+  }
+
+  /** Shifts the image up so the subject is centred in the area not covered by the mission card. */
+  private applyViewOffset(): void {
+    const w = this.host.clientWidth;
+    const h = this.host.clientHeight;
+    const shift = Math.round(h * this.bottomInset * 0.5);
+    // the full frustum is taller than the visible window: widen it so the window keeps BASE_FOV
+    this.camera.fov = THREE.MathUtils.radToDeg(2 * Math.atan(Math.tan(THREE.MathUtils.degToRad(BASE_FOV / 2)) * (h + shift) / h));
+    if (shift > 0) this.camera.setViewOffset(w, h + shift, 0, shift, w, h);
+    else this.camera.clearViewOffset();
+    this.camera.updateProjectionMatrix();
+  }
+
+  setBottomInset(f: number): void {
+    this.bottomInset = f;
+    this.applyViewOffset();
+    this.dirty = true;
+  }
+
+  private toWorld(u: number, v: number, z = 0): THREE.Vector3 {
+    const p = fieldToWorld(this.frame, { x: u, y: v });
+    return new THREE.Vector3(p.x, p.y, z);
+  }
+
+  /** Rebuilds the ground texture, furniture and venue when the field (or what is shown of it) changes. */
+  setField(field: FieldDef | null, frame: FieldFrame, layers: Layers, look: RobotLook): void {
+    const key = `${field ? JSON.stringify([field.template, field.params, field.primitives.length]) : 'none'}|${frame.A.x},${frame.A.y},${frame.alpha}|${layers.grass}${layers.preview}${layers.plan}${layers.furniture}`;
+    if (key === this.fieldKey) return;
+    const fieldChanged = field !== this.field || frame !== this.frame;
+    this.fieldKey = key;
+    this.field = field;
+    this.frame = frame;
+    this.fieldGroup.position.set(frame.A.x, frame.A.y, 0);
+    this.fieldGroup.rotation.set(0, 0, frame.alpha);
+
+    if (this.ground) {
+      this.fieldGroup.remove(this.ground.group);
+      this.ground.dispose();
+    }
+    if (this.furniture) {
+      this.fieldGroup.remove(this.furniture);
+      disposeGroup(this.furniture);
+      this.furniture = null;
+    }
+    if (this.surroundings) {
+      this.fieldGroup.remove(this.surroundings.group);
+      this.surroundings.dispose();
+      this.surroundings = null;
+    }
+    const maxTex = this.renderer.capabilities.maxTextureSize;
+    const bakePx = Math.min(maxTex, this.mobile ? 3072 : 4096);
+    const baked = field ? bakeField(field, layers, bakePx, look) : null;
+    this.ground = buildGround(baked, look, this.renderer.capabilities.getMaxAnisotropy());
+    this.fieldGroup.add(this.ground.group);
+    if (field && layers.furniture) {
+      this.furniture = buildFurniture(field.furniture);
+      this.fieldGroup.add(this.furniture);
+    }
+    if (field && layers.grass) {
+      this.surroundings = buildSurroundings(field);
+      this.fieldGroup.add(this.surroundings.group);
+    }
+
+    // shadow camera hugging the venue
+    const L = field?.length ?? 20;
+    const W = field?.width ?? 20;
+    const c = this.toWorld(L / 2, W / 2);
+    const half = Math.max(L, W) / 2 + (L > 60 ? 45 : 22);
+    this.venueCenter.copy(c);
+    this.venueHalf = half;
+    this.shadowKey = '';
+    this.dirty = true;
+    if (fieldChanged) this.setPreset(this.preset === 'robot' ? 'robot' : this.preset, true);
+  }
+
+  setRobot(pose: Pose, look: RobotLook, show: boolean, truth: Pose | null, showTruth: boolean): void {
+    const g = look.geo;
+    const gk = `${g.length},${g.width},${g.trackWidth},${g.wheelRadius},${g.casterOffsetX}`;
+    if (gk !== this.robotGeoKey) {
+      for (const r of [this.robot, this.ghost]) {
+        if (r) {
+          this.scene.remove(r.group, r.marker);
+          r.dispose();
+        }
+      }
+      this.robot = buildRobot(g);
+      this.ghost = buildRobot(g, { ghost: true });
+      this.scene.add(this.robot.group, this.robot.marker, this.ghost.group);
+      this.robotGeoKey = gk;
+    }
+    const robot = this.robot!;
+    const ghost = this.ghost!;
+    this.pose = pose;
+    robot.group.visible = show;
+    robot.marker.visible = show;
+    robot.group.position.set(pose.x, pose.y, 0);
+    robot.group.rotation.set(0, 0, pose.theta);
+    robot.marker.position.set(pose.x, pose.y, 0);
+    robot.marker.rotation.set(0, 0, pose.theta);
+    robot.setLook(stateColor(look.state), look.tank, look.state === 'MARKING');
+    ghost.group.visible = showTruth && !!truth;
+    if (truth) {
+      ghost.group.position.set(truth.x, truth.y, 0);
+      ghost.group.rotation.set(0, 0, truth.theta);
+    }
+    this.dirty = true;
+  }
+
+  /** Camera pose for a preset (position, target). */
+  private presetPose(p: CamPreset): [THREE.Vector3, THREE.Vector3] {
+    const L = this.field?.length ?? 12;
+    const W = this.field?.width ?? 12;
+    const aspect = this.camera.aspect;
+    const vf = THREE.MathUtils.degToRad(BASE_FOV) / 2;
+    const hf = Math.atan(Math.tan(vf) * aspect);
+    const C = this.field ? this.toWorld(L / 2, W / 2) : new THREE.Vector3(this.pose.x, this.pose.y, 0);
+    const a = this.frame.alpha;
+    const dirU = new THREE.Vector3(Math.cos(a), Math.sin(a), 0);
+    const dirV = new THREE.Vector3(-Math.sin(a), Math.cos(a), 0);
+    const up = new THREE.Vector3(0, 0, 1);
+    switch (p) {
+      case 'robot': {
+        const h = new THREE.Vector3(Math.cos(this.pose.theta), Math.sin(this.pose.theta), 0);
+        const side = new THREE.Vector3(-h.y, h.x, 0);
+        const t = new THREE.Vector3(this.pose.x, this.pose.y, 0.25);
+        const k = aspect < 1 ? 1.6 : 1;
+        const pos = t.clone().addScaledVector(h, -2.1 * k).addScaledVector(side, 1.1 * k).addScaledVector(up, 1.15 * k);
+        return [pos, t];
+      }
+      case 'top': {
+        // long axis along the longer screen dimension
+        const alongScreenUp = aspect < 1 ? (L >= W ? dirU : dirV) : L >= W ? dirV : dirU;
+        const spanUp = alongScreenUp === dirU ? L : W;
+        const spanSide = alongScreenUp === dirU ? W : L;
+        const m = 2 * (this.field ? Math.max(2, Math.min(6, Math.min(L, W) * 0.1)) : 2);
+        const freeV = Math.max(0.4, 1 - this.bottomInset - 0.14); // top overlays + mission card
+        const d = Math.max(((spanUp + m) * 0.5) / (Math.tan(vf) * freeV), ((spanSide + m) * 0.52) / Math.tan(hf));
+        const pos = C.clone().addScaledVector(alongScreenUp, -d * 0.02).addScaledVector(up, d);
+        return [pos, C.clone()];
+      }
+      case 'end': {
+        const k = aspect < 1 ? 1.8 : 1;
+        const t = this.toWorld(L * 0.3, W / 2);
+        const pos = this.toWorld(-Math.max(5, L * 0.09) * k, W / 2, Math.max(5, L * 0.13) * k);
+        return [pos, t];
+      }
+      case 'broadcast':
+      default: {
+        // TV angle from the side opposite the stand; on portrait screens look along the field
+        const portrait = aspect < 0.9;
+        const back = portrait ? dirU.clone().negate() : dirV.clone().negate();
+        const across = portrait ? W : L;
+        const el = THREE.MathUtils.degToRad((portrait ? 30 : 21) + (Math.max(L, W) < 60 ? 10 : 0));
+        const d = Math.max((across * 0.6) / Math.tan(hf), Math.max(L, W) * 0.5) + (portrait ? L : W) * 0.25;
+        const pos = C.clone().addScaledVector(back, Math.cos(el) * d).addScaledVector(up, Math.sin(el) * d);
+        return [pos, C.clone()];
+      }
+    }
+  }
+
+  setPreset(p: CamPreset, instant = false): void {
+    this.preset = p;
+    const [pos, target] = this.presetPose(p);
+    this.followPrev = p === 'robot' ? new THREE.Vector3(this.pose.x, this.pose.y, 0) : null;
+    if (instant) {
+      this.flight = null;
+      this.camera.position.copy(pos);
+      this.controls.target.copy(target);
+      this.controls.update();
+    } else {
+      this.flight = { p0: this.camera.position.clone(), t0: this.controls.target.clone(), p1: pos, t1: target, start: performance.now(), dur: 1100 };
+    }
+    this.dirty = true;
+  }
+
+  zoom(f: number): void {
+    const off = new THREE.Vector3().subVectors(this.camera.position, this.controls.target);
+    const len = THREE.MathUtils.clamp(off.length() * f, this.controls.minDistance, this.controls.maxDistance);
+    this.camera.position.copy(this.controls.target).addScaledVector(off.normalize(), len);
+    this.dirty = true;
+  }
+
+  private tick(): void {
+    const now = performance.now();
+    if (this.flight) {
+      const fl = this.flight;
+      const k = ease(Math.min(1, (now - fl.start) / fl.dur));
+      // arc the camera up a little mid-flight for a smoother, more "broadcast" move
+      this.camera.position.lerpVectors(fl.p0, fl.p1, k);
+      this.camera.position.z += Math.sin(k * Math.PI) * fl.p0.distanceTo(fl.p1) * 0.12;
+      this.controls.target.lerpVectors(fl.t0, fl.t1, k);
+      if (k >= 1) this.flight = null;
+      this.dirty = true;
+    }
+    if (this.preset === 'robot' && this.followPrev) {
+      const cur = new THREE.Vector3(this.pose.x, this.pose.y, 0);
+      const d = cur.clone().sub(this.followPrev);
+      if (d.lengthSq() > 0) {
+        this.camera.position.add(d);
+        this.controls.target.add(d);
+        if (this.flight) {
+          this.flight.p1.add(d);
+          this.flight.t1.add(d);
+        }
+        this.followPrev = cur;
+        this.dirty = true;
+      }
+    }
+    this.controls.update();
+    if (!this.dirty) return;
+    this.dirty = false;
+    this.fitShadow();
+    // far-away marker: constant-ish screen size, fades out close up
+    if (this.robot) {
+      const dist = this.camera.position.distanceTo(this.robot.group.position);
+      const s = THREE.MathUtils.clamp(dist * 0.022, 0.45, 8);
+      this.robot.marker.scale.setScalar(s);
+      this.robot.marker.visible = this.robot.group.visible && dist > 9;
+    }
+    this.renderer.render(this.scene, this.camera);
+  }
+
+  /**
+   * The shadow map covers the whole venue from afar and tightens around the camera target close up,
+   * so small things (the robot, net cords) get crisp shadows when they are big on screen.
+   */
+  private fitShadow(): void {
+    const dist = this.camera.position.distanceTo(this.controls.target);
+    const half = THREE.MathUtils.clamp(dist * 1.1, 6, this.venueHalf);
+    const full = half >= this.venueHalf * 0.98;
+    const c = full ? this.venueCenter : this.controls.target;
+    const q = half / 16; // snap to avoid shimmering while panning
+    const cx = Math.round(c.x / q) * q;
+    const cy = Math.round(c.y / q) * q;
+    const key = `${half.toFixed(1)}|${cx}|${cy}`;
+    if (key === this.shadowKey) return;
+    this.shadowKey = key;
+    const sc = this.sun.shadow.camera;
+    sc.left = -half;
+    sc.right = half;
+    sc.top = half;
+    sc.bottom = -half;
+    sc.near = 1;
+    sc.far = 900;
+    sc.updateProjectionMatrix();
+    this.sun.target.position.set(cx, cy, 0);
+    this.sun.position.set(cx, cy, 0).addScaledVector(SUN_DIR, 400);
+    this.sun.shadow.radius = full ? 3 : 4;
+  }
+
+  dispose(): void {
+    cancelAnimationFrame(this.raf);
+    this.ro.disconnect();
+    this.controls.dispose();
+    this.ground?.dispose();
+    if (this.furniture) disposeGroup(this.furniture);
+    this.surroundings?.dispose();
+    this.robot?.dispose();
+    this.ghost?.dispose();
+    this.envRT?.dispose();
+    this.pmrem.dispose();
+    this.renderer.dispose();
+    this.renderer.forceContextLoss();
+    this.renderer.domElement.remove();
+  }
+}

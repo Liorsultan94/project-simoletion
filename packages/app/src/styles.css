@@ -262,7 +262,15 @@ main.screen {
 .map-tools .group button.on { color: var(--green); }
 .map-tools svg { width: 20px; height: 20px; }
 
-.map-layers { position: absolute; top: 12px; inset-inline-start: 12px; display: flex; gap: 6px; max-width: calc(100% - 200px); overflow-x: auto; scrollbar-width: none; padding: 2px; }
+.map-top { position: absolute; top: 12px; inset-inline-start: 12px; display: flex; gap: 8px; align-items: center; max-width: calc(100% - 200px); }
+.seg { display: inline-flex; flex-shrink: 0; padding: 3px; border-radius: 999px; background: rgb(10 16 29 / 0.78); backdrop-filter: blur(10px); border: 1px solid var(--line); box-shadow: var(--shadow); }
+.seg button { height: 30px; padding: 0 14px; border: 0; border-radius: 999px; background: none; color: var(--text-2); font-weight: 650; font-size: 13px; cursor: pointer; }
+.seg button[aria-selected='true'] { background: linear-gradient(180deg, #2ad088, #1aa566); color: #04170e; }
+.seg button:focus-visible { outline: none; box-shadow: var(--ring); }
+.map-layers { display: flex; gap: 6px; overflow-x: auto; scrollbar-width: none; padding: 2px; min-width: 0; }
+@media (max-width: 600px) { .map-top { flex-direction: column; align-items: flex-start; max-width: calc(100% - 24px); } .map-layers { max-width: calc(100vw - 90px); } }
+.three-host { position: absolute; inset: 0; }
+.map-loading { position: absolute; inset: 0; display: grid; place-items: center; color: var(--text-2); background: radial-gradient(circle at 50% 40%, #1b3a2a, #0a101d); }
 .map-layers::-webkit-scrollbar { display: none; }
 .layer-pill { flex-shrink: 0; }
 .layer-pill {

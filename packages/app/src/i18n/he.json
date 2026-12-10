@@ -312,5 +312,20 @@
   "settings.reset.done": "ההגדרות אופסו לברירת המחדל",
   "settings.copy": "העתקת תצורה",
   "settings.copied": "התצורה הועתקה ללוח",
-  "settings.copy.error": "לא ניתן להעתיק בדפדפן הזה"
+  "settings.copy.error": "לא ניתן להעתיק בדפדפן הזה",
+  "map.layer.preview": "קווי המגרש",
+  "map.layer.furniture": "שערים ועמודים",
+  "map.view": "תצוגה",
+  "map.view.2d": "מפה",
+  "map.view.3d": "תלת-ממד",
+  "map.loading3d": "טוען תצוגת תלת-ממד…",
+  "map.fit": "התאמה למגרש",
+  "map.cam": "מצלמה",
+  "map.cam.broadcast": "זווית שידור",
+  "map.cam.top": "מבט על",
+  "map.cam.end": "מאחורי השער",
+  "map.cam.robot": "מצלמת מעקב אחרי הרובוט",
+  "map.no3d": "הדפדפן לא תומך בתלת-ממד (WebGL). אפשר להמשיך בתצוגת המפה.",
+  "map.noPlan.title": "המגרש מוכן לתכנון",
+  "map.noPlan.body": "כך ייראה המגרש בסיום. קבעו את A ו-B ותכננו משימה כדי להתחיל לסמן."
 }

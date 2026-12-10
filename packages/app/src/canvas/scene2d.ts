@@ -1,0 +1,513 @@
+import type { FieldDef, FieldFrame, Furniture, Pose, Primitive, Vec2 } from '@fm/core';
+import { applyWorldTransform, screenToWorld, type Camera } from './camera';
+import { getTextures, worldPattern } from './textures';
+import { drawRobot, type RobotLook } from './robot2d';
+
+export interface Viewport {
+  w: number;
+  h: number;
+  dpr: number;
+}
+
+export interface Layers {
+  grass: boolean;
+  preview: boolean;
+  plan: boolean;
+  furniture: boolean;
+  robot: boolean;
+  truth: boolean;
+}
+
+export interface Scene {
+  field: FieldDef | null;
+  frame: FieldFrame;
+  robot: Pose | null;
+  truth?: Pose | null;
+  look: RobotLook;
+  layers: Layers;
+}
+
+/** Direction and length of a shadow cast by 1 m of height (sun in the south-west, ~50° up). */
+export const SUN_SHADOW: Vec2 = { x: 0.58, y: 0.5 };
+
+const MOWN_DARK = '#2f6e2c';
+const MOWN_LIGHT = 'rgba(176, 226, 120, 0.20)';
+const OUTER = '#3f6f2a';
+
+const smooth = (a: number, b: number, x: number) => {
+  const t = Math.max(0, Math.min(1, (x - a) / (b - a)));
+  return t * t * (3 - 2 * t);
+};
+
+/** Margin of mown turf around the field (stadium run-off) [m]. */
+export function runOff(f: FieldDef): number {
+  return Math.max(2, Math.min(6, Math.min(f.length, f.width) * 0.1));
+}
+
+/* ---------------------------------------------------------------- paths */
+
+const pathCache = new WeakMap<FieldDef, { strokes: Path2D; dots: Path2D }>();
+
+function appendPrimitive(path: Path2D, p: Primitive): void {
+  if (p.kind === 'line') {
+    path.moveTo(p.p0.x, p.p0.y);
+    path.lineTo(p.p1.x, p.p1.y);
+  } else if (p.kind === 'arc') {
+    path.moveTo(p.c.x + p.r * Math.cos(p.a0), p.c.y + p.r * Math.sin(p.a0));
+    path.arc(p.c.x, p.c.y, p.r, p.a0, p.a1, p.a1 < p.a0);
+  }
+}
+
+function fieldPaths(f: FieldDef) {
+  let c = pathCache.get(f);
+  if (!c) {
+    const strokes = new Path2D();
+    const dots = new Path2D();
+    for (const p of f.primitives) {
+      if (p.kind === 'dot') {
+        const r = Math.max(p.r, f.lineWidth / 2);
+        dots.moveTo(p.p.x + r, p.p.y);
+        dots.arc(p.p.x, p.p.y, r, 0, Math.PI * 2);
+      } else appendPrimitive(strokes, p);
+    }
+    c = { strokes, dots };
+    pathCache.set(f, c);
+  }
+  return c;
+}
+
+/* ---------------------------------------------------------------- turf */
+
+function viewBounds(cam: Camera, vp: Viewport) {
+  const pts = [
+    screenToWorld(cam, vp.w, vp.h, 0, 0), screenToWorld(cam, vp.w, vp.h, vp.w, 0),
+    screenToWorld(cam, vp.w, vp.h, 0, vp.h), screenToWorld(cam, vp.w, vp.h, vp.w, vp.h),
+  ];
+  const xs = pts.map((p) => p[0]);
+  const ys = pts.map((p) => p[1]);
+  return { x0: Math.min(...xs) - 1, y0: Math.min(...ys) - 1, x1: Math.max(...xs) + 1, y1: Math.max(...ys) + 1 };
+}
+
+function fillPattern(ctx: CanvasRenderingContext2D, pat: CanvasPattern | null, alpha: number, x0: number, y0: number, w: number, h: number) {
+  if (!pat || alpha <= 0.01) return;
+  ctx.globalAlpha = alpha;
+  ctx.fillStyle = pat;
+  ctx.fillRect(x0, y0, w, h);
+  ctx.globalAlpha = 1;
+}
+
+function drawTurf(ctx: CanvasRenderingContext2D, cam: Camera, vp: Viewport, scene: Scene): void {
+  const tex = getTextures();
+  const b = viewBounds(cam, vp);
+  const bw = b.x1 - b.x0;
+  const bh = b.y1 - b.y0;
+  applyWorldTransform(ctx, cam, vp.w, vp.h, vp.dpr);
+
+  // surrounding rough turf
+  ctx.fillStyle = OUTER;
+  ctx.fillRect(b.x0, b.y0, bw, bh);
+  fillPattern(ctx, worldPattern(ctx, tex.rough), 0.7, b.x0, b.y0, bw, bh);
+  fillPattern(ctx, worldPattern(ctx, tex.macro), 0.8, b.x0, b.y0, bw, bh);
+
+  const f = scene.field;
+  if (f) {
+    ctx.save();
+    ctx.translate(scene.frame.A.x, scene.frame.A.y);
+    ctx.rotate(scene.frame.alpha);
+    const m = runOff(f);
+    const u0 = -m, v0 = -m, U = f.length + 2 * m, V = f.width + 2 * m;
+
+    // soft shadow of the mown edge
+    ctx.fillStyle = 'rgba(10,30,5,0.18)';
+    ctx.fillRect(u0 - 0.25, v0 - 0.25, U + 0.5, V + 0.5);
+
+    ctx.beginPath();
+    ctx.rect(u0, v0, U, V);
+    ctx.save();
+    ctx.clip();
+    ctx.fillStyle = MOWN_DARK;
+    ctx.fillRect(u0, v0, U, V);
+
+    // mowing stripes: light bands are grass bent away from the viewer
+    const mow = f.mow;
+    const along = mow.axis === 'u';
+    const start = along ? u0 : v0;
+    const end = along ? u0 + U : v0 + V;
+    const k0 = Math.floor((start - mow.offset) / mow.width);
+    const k1 = Math.ceil((end - mow.offset) / mow.width);
+    for (let k = k0; k <= k1; k++) {
+      if (((k % 2) + 2) % 2 !== 0) continue;
+      const s = mow.offset + k * mow.width;
+      ctx.fillStyle = MOWN_LIGHT;
+      if (along) ctx.fillRect(s, v0, mow.width, V);
+      else ctx.fillRect(u0, s, U, mow.width);
+    }
+    // per-stripe tonal variation so it doesn't look computer-perfect
+    for (let k = k0; k <= k1; k++) {
+      const s = mow.offset + k * mow.width;
+      const n = Math.sin(k * 12.9898) * 43758.5453;
+      const t = n - Math.floor(n);
+      ctx.fillStyle = t > 0.5 ? `rgba(255,255,200,${(t - 0.5) * 0.05})` : `rgba(0,25,0,${(0.5 - t) * 0.06})`;
+      if (along) ctx.fillRect(s, v0, mow.width, V);
+      else ctx.fillRect(u0, s, U, mow.width);
+    }
+    fillPattern(ctx, worldPattern(ctx, tex.macro), 0.55, u0, v0, U, V);
+
+    // wear where play concentrates
+    ctx.globalAlpha = 0.2;
+    for (const w of wearSpots(f)) {
+      ctx.drawImage(tex.wear, w.u - w.a / 2, w.v - w.b / 2, w.a, w.b);
+    }
+    ctx.globalAlpha = 1;
+    ctx.restore();
+
+    // crisp mower edge
+    ctx.strokeStyle = 'rgba(200,240,150,0.10)';
+    ctx.lineWidth = 0.06;
+    ctx.strokeRect(u0, v0, U, V);
+    ctx.restore();
+  }
+
+  // detail layers fade in with zoom (texel ≈ pixel)
+  fillPattern(ctx, worldPattern(ctx, tex.clumps), 0.25 + 0.75 * smooth(8, 40, cam.scale), b.x0, b.y0, bw, bh);
+  fillPattern(ctx, worldPattern(ctx, tex.blades), 0.85 * smooth(160, 420, cam.scale), b.x0, b.y0, bw, bh);
+}
+
+function wearSpots(f: FieldDef): { u: number; v: number; a: number; b: number }[] {
+  const out: { u: number; v: number; a: number; b: number }[] = [];
+  for (const fu of f.furniture) {
+    if (fu.kind === 'goal') out.push({ u: fu.p.x + fu.dir * fu.width * 0.55, v: fu.p.y, a: fu.width * 1.1, b: fu.width * 1.3 });
+    if (fu.kind === 'posts') out.push({ u: fu.p.x + fu.dir * 5, v: fu.p.y, a: 9, b: 14 });
+  }
+  if (f.template === 'tennis') {
+    out.push({ u: 0.9, v: f.width / 2, a: 3.5, b: 5 }, { u: f.length - 0.9, v: f.width / 2, a: 3.5, b: 5 });
+  }
+  if (f.template === 'soccer' || f.template === 'futsal') out.push({ u: f.length / 2, v: f.width / 2, a: f.width * 0.12, b: f.width * 0.12 });
+  return out;
+}
+
+/* ---------------------------------------------------------------- lines */
+
+function drawLines(ctx: CanvasRenderingContext2D, cam: Camera, scene: Scene, mode: 'paint' | 'plan'): void {
+  const f = scene.field!;
+  const { strokes, dots } = fieldPaths(f);
+  const px = 1 / cam.scale;
+  ctx.save();
+  ctx.translate(scene.frame.A.x, scene.frame.A.y);
+  ctx.rotate(scene.frame.alpha);
+  ctx.lineJoin = 'round';
+  if (mode === 'plan') {
+    ctx.lineCap = 'butt';
+    ctx.strokeStyle = 'rgba(255, 209, 102, 0.95)';
+    ctx.lineWidth = 1.6 * px;
+    ctx.setLineDash([7 * px, 5 * px]);
+    ctx.stroke(strokes);
+    ctx.setLineDash([]);
+    ctx.fillStyle = 'rgba(255, 209, 102, 0.95)';
+    ctx.fill(dots);
+    ctx.restore();
+    return;
+  }
+  ctx.lineCap = 'square';
+  const lwPx = f.lineWidth * cam.scale;
+  if (lwPx > 2.2) {
+    // faint overspray haze on the turf
+    ctx.strokeStyle = 'rgba(235, 250, 230, 0.09)';
+    ctx.lineWidth = f.lineWidth * 1.45;
+    ctx.stroke(strokes);
+    const pat = worldPattern(ctx, getTextures().paint);
+    ctx.strokeStyle = pat ?? '#f7faf5';
+    ctx.fillStyle = pat ?? '#f7faf5';
+    ctx.lineWidth = f.lineWidth;
+    ctx.stroke(strokes);
+    ctx.fill(dots);
+  } else {
+    // thinner than ~2 px: keep the line legible, as a broadcast camera would show it
+    const a = Math.max(0.82, Math.min(1, lwPx / 1.4));
+    ctx.strokeStyle = `rgba(250, 253, 248, ${a})`;
+    ctx.fillStyle = `rgba(250, 253, 248, ${a})`;
+    ctx.lineWidth = Math.max(f.lineWidth, 1.35 * px);
+    ctx.stroke(strokes);
+    ctx.fill(dots);
+  }
+  ctx.restore();
+}
+
+/* ---------------------------------------------------------------- furniture */
+
+function drawFurniture(ctx: CanvasRenderingContext2D, cam: Camera, scene: Scene): void {
+  const f = scene.field!;
+  const px = 1 / cam.scale;
+  const sh = rotate(SUN_SHADOW, -scene.frame.alpha);
+  ctx.save();
+  ctx.translate(scene.frame.A.x, scene.frame.A.y);
+  ctx.rotate(scene.frame.alpha);
+  ctx.lineCap = 'round';
+  ctx.lineJoin = 'round';
+  // shadows first, so nothing is drawn over by its own shadow
+  for (const fu of f.furniture) shadow(ctx, fu, sh, px);
+  for (const fu of f.furniture) body(ctx, fu, px);
+  ctx.restore();
+}
+
+const rotate = (p: Vec2, a: number): Vec2 => ({ x: p.x * Math.cos(a) - p.y * Math.sin(a), y: p.x * Math.sin(a) + p.y * Math.cos(a) });
+
+function seg(ctx: CanvasRenderingContext2D, a: Vec2, b: Vec2) {
+  ctx.beginPath();
+  ctx.moveTo(a.x, a.y);
+  ctx.lineTo(b.x, b.y);
+  ctx.stroke();
+}
+
+const SHADOW = 'rgba(6, 22, 4, 0.28)';
+
+function shadow(ctx: CanvasRenderingContext2D, fu: Furniture, s: Vec2, px: number): void {
+  ctx.strokeStyle = SHADOW;
+  ctx.fillStyle = SHADOW;
+  const up = (p: Vec2, h: number): Vec2 => ({ x: p.x + s.x * h, y: p.y + s.y * h });
+  switch (fu.kind) {
+    case 'goal': {
+      const a = { x: fu.p.x, y: fu.p.y - fu.width / 2 };
+      const b = { x: fu.p.x, y: fu.p.y + fu.width / 2 };
+      const back = fu.p.x - fu.dir * fu.depth;
+      ctx.lineWidth = Math.max(0.1, 2 * px);
+      seg(ctx, a, up(a, fu.height));
+      seg(ctx, b, up(b, fu.height));
+      seg(ctx, up(a, fu.height), up(b, fu.height));
+      // net shadow (lighter, mesh)
+      ctx.save();
+      ctx.globalAlpha = 0.45;
+      ctx.beginPath();
+      ctx.moveTo(up(a, fu.height).x, up(a, fu.height).y);
+      ctx.lineTo(up(b, fu.height).x, up(b, fu.height).y);
+      ctx.lineTo(back, b.y + 0.3);
+      ctx.lineTo(back, a.y - 0.3);
+      ctx.closePath();
+      ctx.fill();
+      ctx.restore();
+      break;
+    }
+    case 'cornerFlag': {
+      ctx.lineWidth = Math.max(0.03, 1.2 * px);
+      seg(ctx, fu.p, up(fu.p, 1.5));
+      const t = up(fu.p, 1.5);
+      ctx.beginPath();
+      ctx.moveTo(t.x, t.y);
+      ctx.lineTo(t.x + 0.35, t.y + 0.05);
+      ctx.lineTo(t.x - 0.1, t.y - 0.3);
+      ctx.fill();
+      break;
+    }
+    case 'tennisNet': {
+      const a = { x: fu.u, y: fu.v0 };
+      const b = { x: fu.u, y: fu.v1 };
+      ctx.save();
+      ctx.globalAlpha = 0.55;
+      ctx.beginPath();
+      ctx.moveTo(a.x, a.y);
+      ctx.lineTo(b.x, b.y);
+      ctx.lineTo(up(b, fu.height).x, up(b, fu.height).y);
+      ctx.lineTo(up({ x: fu.u, y: (fu.v0 + fu.v1) / 2 }, 0.914).x, up({ x: fu.u, y: (fu.v0 + fu.v1) / 2 }, 0.914).y);
+      ctx.lineTo(up(a, fu.height).x, up(a, fu.height).y);
+      ctx.closePath();
+      ctx.fill();
+      ctx.restore();
+      break;
+    }
+    case 'posts': {
+      const a = { x: fu.p.x, y: fu.p.y - fu.width / 2 };
+      const b = { x: fu.p.x, y: fu.p.y + fu.width / 2 };
+      ctx.lineWidth = Math.max(0.14, 2 * px);
+      if (fu.style === 'rugby') {
+        seg(ctx, a, up(a, fu.height));
+        seg(ctx, b, up(b, fu.height));
+      } else {
+        const base = { x: fu.p.x - fu.dir * 1.8, y: fu.p.y };
+        seg(ctx, base, up(base, fu.crossbar - 0.6));
+        seg(ctx, up(base, fu.crossbar - 0.6), up(fu.p, fu.crossbar));
+        seg(ctx, up(a, fu.crossbar), up(a, fu.height));
+        seg(ctx, up(b, fu.crossbar), up(b, fu.height));
+      }
+      seg(ctx, up(a, fu.crossbar), up(b, fu.crossbar));
+      break;
+    }
+  }
+}
+
+function body(ctx: CanvasRenderingContext2D, fu: Furniture, px: number): void {
+  const net = worldPattern(ctx, getTextures().net);
+  switch (fu.kind) {
+    case 'goal': {
+      const y0 = fu.p.y - fu.width / 2;
+      const y1 = fu.p.y + fu.width / 2;
+      const back = fu.p.x - fu.dir * fu.depth;
+      // net: roof and back, seen from above
+      ctx.save();
+      ctx.beginPath();
+      ctx.moveTo(fu.p.x, y0);
+      ctx.lineTo(back, y0 - 0.25);
+      ctx.lineTo(back, y1 + 0.25);
+      ctx.lineTo(fu.p.x, y1);
+      ctx.closePath();
+      ctx.fillStyle = 'rgba(230,235,240,0.10)';
+      ctx.fill();
+      if (net && 0.125 / px > 3) {
+        ctx.fillStyle = net;
+        ctx.globalAlpha = 0.55;
+        ctx.fill();
+        ctx.globalAlpha = 1;
+      } else {
+        ctx.fillStyle = 'rgba(235,240,245,0.22)';
+        ctx.fill();
+      }
+      ctx.strokeStyle = 'rgba(200,205,212,0.9)';
+      ctx.lineWidth = Math.max(0.04, 1 * px);
+      ctx.stroke();
+      ctx.restore();
+      // crossbar and posts
+      ctx.strokeStyle = '#ffffff';
+      ctx.lineWidth = Math.max(0.12, 2 * px);
+      seg(ctx, { x: fu.p.x, y: y0 }, { x: fu.p.x, y: y1 });
+      ctx.strokeStyle = 'rgba(0,0,0,0.25)';
+      ctx.lineWidth = Math.max(0.03, 0.8 * px);
+      seg(ctx, { x: fu.p.x + fu.dir * 0.05, y: y0 }, { x: fu.p.x + fu.dir * 0.05, y: y1 });
+      break;
+    }
+    case 'cornerFlag': {
+      ctx.fillStyle = '#ffd400';
+      ctx.beginPath();
+      ctx.moveTo(fu.p.x, fu.p.y);
+      ctx.lineTo(fu.p.x + 0.38, fu.p.y + 0.06);
+      ctx.lineTo(fu.p.x + 0.05, fu.p.y + 0.3);
+      ctx.closePath();
+      ctx.fill();
+      ctx.fillStyle = '#e63b2e';
+      ctx.beginPath();
+      ctx.moveTo(fu.p.x, fu.p.y);
+      ctx.lineTo(fu.p.x + 0.38, fu.p.y + 0.06);
+      ctx.lineTo(fu.p.x + 0.19, fu.p.y + 0.03);
+      ctx.closePath();
+      ctx.fill();
+      ctx.fillStyle = '#f5f5f5';
+      ctx.beginPath();
+      ctx.arc(fu.p.x, fu.p.y, Math.max(0.035, 1.5 * px), 0, Math.PI * 2);
+      ctx.fill();
+      break;
+    }
+    case 'tennisNet': {
+      ctx.strokeStyle = 'rgba(16, 40, 28, 0.9)';
+      ctx.lineWidth = Math.max(0.05, 2 * px);
+      seg(ctx, { x: fu.u, y: fu.v0 }, { x: fu.u, y: fu.v1 });
+      ctx.strokeStyle = '#ffffff';
+      ctx.lineWidth = Math.max(0.05, 1.2 * px);
+      seg(ctx, { x: fu.u, y: fu.v0 }, { x: fu.u, y: fu.v1 });
+      for (const v of [fu.v0, fu.v1]) {
+        ctx.fillStyle = '#1d4a30';
+        ctx.beginPath();
+        ctx.arc(fu.u, v, Math.max(0.06, 2 * px), 0, Math.PI * 2);
+        ctx.fill();
+      }
+      break;
+    }
+    case 'posts': {
+      const ya = fu.p.y - fu.width / 2;
+      const yb = fu.p.y + fu.width / 2;
+      if (fu.style === 'rugby') {
+        // padded bases
+        for (const y of [ya, yb]) {
+          ctx.fillStyle = '#1c4fb8';
+          ctx.fillRect(fu.p.x - 0.25, y - 0.25, 0.5, 0.5);
+          ctx.fillStyle = '#e8eef9';
+          ctx.fillRect(fu.p.x - 0.25, y - 0.25, 0.5, 0.12);
+        }
+        ctx.strokeStyle = '#ffffff';
+        ctx.lineWidth = Math.max(0.12, 2 * px);
+        seg(ctx, { x: fu.p.x, y: ya }, { x: fu.p.x, y: yb });
+        for (const y of [ya, yb]) {
+          ctx.fillStyle = '#ffffff';
+          ctx.beginPath();
+          ctx.arc(fu.p.x, y, Math.max(0.1, 2 * px), 0, Math.PI * 2);
+          ctx.fill();
+        }
+      } else {
+        const bx = fu.p.x - fu.dir * 1.8;
+        ctx.strokeStyle = '#f2c200';
+        ctx.lineWidth = Math.max(0.18, 2.5 * px);
+        seg(ctx, { x: bx, y: fu.p.y }, { x: fu.p.x, y: fu.p.y });
+        seg(ctx, { x: fu.p.x, y: ya }, { x: fu.p.x, y: yb });
+        ctx.fillStyle = '#f2c200';
+        for (const y of [ya, yb]) {
+          ctx.beginPath();
+          ctx.arc(fu.p.x, y, Math.max(0.09, 1.8 * px), 0, Math.PI * 2);
+          ctx.fill();
+        }
+        ctx.fillStyle = '#2d3a55';
+        ctx.fillRect(bx - 0.35, fu.p.y - 0.35, 0.7, 0.7);
+      }
+      break;
+    }
+  }
+}
+
+/* ---------------------------------------------------------------- light */
+
+function drawLight(ctx: CanvasRenderingContext2D, vp: Viewport): void {
+  const { w, h, dpr } = vp;
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  // warm sunlight from the upper-left, cool shade towards the lower-right
+  const g = ctx.createLinearGradient(0, 0, w, h);
+  g.addColorStop(0, 'rgba(255, 236, 190, 0.07)');
+  g.addColorStop(0.55, 'rgba(255, 255, 255, 0)');
+  g.addColorStop(1, 'rgba(0, 18, 30, 0.12)');
+  ctx.fillStyle = g;
+  ctx.fillRect(0, 0, w, h);
+  const v = ctx.createRadialGradient(w / 2, h / 2, Math.min(w, h) * 0.35, w / 2, h / 2, Math.hypot(w, h) * 0.62);
+  v.addColorStop(0, 'rgba(0,0,0,0)');
+  v.addColorStop(1, 'rgba(0,10,4,0.34)');
+  ctx.fillStyle = v;
+  ctx.fillRect(0, 0, w, h);
+}
+
+/* ---------------------------------------------------------------- scene */
+
+export function renderScene(ctx: CanvasRenderingContext2D, cam: Camera, vp: Viewport, scene: Scene, opts: { lighting?: boolean } = {}): void {
+  ctx.setTransform(1, 0, 0, 1, 0, 0);
+  ctx.imageSmoothingEnabled = true;
+  ctx.imageSmoothingQuality = 'high';
+  if (scene.layers.grass) drawTurf(ctx, cam, vp, scene);
+  else {
+    ctx.fillStyle = '#0e1627';
+    ctx.fillRect(0, 0, vp.w * vp.dpr, vp.h * vp.dpr);
+  }
+  applyWorldTransform(ctx, cam, vp.w, vp.h, vp.dpr);
+  if (scene.field) {
+    if (scene.layers.preview) drawLines(ctx, cam, scene, 'paint');
+    if (scene.layers.furniture) drawFurniture(ctx, cam, scene);
+    if (scene.layers.plan) drawLines(ctx, cam, scene, 'plan');
+  }
+  if (scene.layers.grass && opts.lighting !== false) drawLight(ctx, vp);
+  if (scene.layers.truth && scene.truth) drawRobot(ctx, cam, vp, scene.truth, scene.look, { ghost: true });
+  if (scene.layers.robot && scene.robot) drawRobot(ctx, cam, vp, scene.robot, scene.look);
+}
+
+/** Camera that frames the whole field (plus run-off) inside the viewport, leaving room for overlays. */
+export function fitCamera(f: FieldDef, frame: FieldFrame, vp: Viewport, pad = { top: 70, bottom: 190, side: 70 }): Camera {
+  const m = runOff(f);
+  const corners = [
+    [-m, -m], [f.length + m, -m], [f.length + m, f.width + m], [-m, f.width + m],
+  ].map(([u, v]) => {
+    const c = Math.cos(frame.alpha);
+    const s = Math.sin(frame.alpha);
+    return { x: frame.A.x + c * u! - s * v!, y: frame.A.y + s * u! + c * v! };
+  });
+  const xs = corners.map((p) => p.x);
+  const ys = corners.map((p) => p.y);
+  const x0 = Math.min(...xs), x1 = Math.max(...xs), y0 = Math.min(...ys), y1 = Math.max(...ys);
+  const availW = Math.max(100, vp.w - 2 * pad.side);
+  const availH = Math.max(100, vp.h - pad.top - pad.bottom);
+  const scale = Math.min(availW / (x1 - x0), availH / (y1 - y0));
+  const cx = (x0 + x1) / 2;
+  // shift so the field is centred in the free area between the overlays
+  const cy = (y0 + y1) / 2 - (pad.bottom - pad.top) / 2 / scale;
+  return { cx, cy, scale };
+}

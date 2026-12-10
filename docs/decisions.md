@@ -15,6 +15,9 @@ or silent. Config keys added beyond appendix C are marked **(new key)**.
 | 7 | Role of \|AB\| | Direction only. If \|AB\| differs from the template length by more than `safety.abLengthTolM` **(new key, 0.10 m)** → warning. |
 | 8 | Line width 5 cm (basketball/tennis) vs. nozzle 8 cm | Selecting a field computes h = w / (2·tan40°) and asks the user to set the nozzle; v_paint follows. |
 | 9 | Sim setup flow | Robot starts near A; RTK becomes FIXED after `sim.rtkFixAfterS` **(new key, 5 s)**; A/B set by joystick or a "quick setup" button in the Sim panel; if heading is not initialised at START, the robot drives 2 m straight first. |
-| 10 | FIBA free-throw circles | Full solid circles; restricted area as a semicircle only. No dashed lines in v1. |
+| 10 | ~~FIBA free-throw circles~~ | Superseded by decision 12 (no basketball). |
 | 11 | Telemetry rate at high timeScale | 10 Hz wall-clock. |
+| 12 | Field templates | Grass fields only (owner, after M1). Templates: mini-football (the spec's futsal dimensions), football 11-a-side (FIFA Law 1, 105×68, 12 cm lines), grass tennis (ITF), American football (NFL, 120×53⅓ yd, yard lines + 1-yd marks + hashes; no numbers/logos), rugby union (World Rugby, 100×70 + 10 m in-goals; broken lines as 1 m dashes / 1 m gaps, editable). Basketball removed. All dimensions are editable defaults. |
+| 13 | Visual-only data | Templates also carry a mowing pattern and field furniture (goals, net, posts, flags) used only for rendering; the planner ignores them. |
+| 14 | Graphics | Realistic top-down 2D map (operational view) plus a Three.js 3D stadium view (spec's optional M9 3D, brought forward at the owner's request). |
 | – | Paint raster extent | Field + `paint.rasterMarginM` **(new key, 2 m)** on every side (44×24 m for futsal, as in ch. 6.3). |

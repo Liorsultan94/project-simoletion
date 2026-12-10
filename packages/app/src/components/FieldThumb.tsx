@@ -132,7 +132,7 @@ export function FieldThumb({ template }: { template: FieldTemplateId }) {
   switch (template) {
     case 'futsal':
       return <Futsal />;
-    case 'basketball':
+    case 'soccer':
       return <Basketball />;
     case 'tennis':
       return <Tennis />;

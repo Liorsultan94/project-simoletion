@@ -91,7 +91,7 @@ export const configSchema = z.object({
     rtkFixAfterS: nonneg,
   }),
   field: z.object({
-    template: z.enum(['futsal', 'basketball', 'tennis', 'custom']),
+    template: z.enum(['futsal', 'soccer', 'tennis', 'americanFootball', 'rugby', 'custom']),
     futsal: futsalParamsSchema,
   }).passthrough(),
 });

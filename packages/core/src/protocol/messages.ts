@@ -8,7 +8,8 @@ export interface Envelope {
   seq: number;
 }
 
-export type FieldTemplateId = 'futsal' | 'basketball' | 'tennis' | 'custom';
+export type { TemplateId as FieldTemplateId } from '../fields/types.js';
+import type { TemplateId as FieldTemplateId } from '../fields/types.js';
 
 export type FaultId =
   | 'rtk_float' | 'rtk_lost' | 'rtk_jump' | 'wheel_slip' | 'calib_error' | 'imu_bias'

@@ -5,7 +5,7 @@ import { FieldThumb } from '../components/FieldThumb';
 import { Icon } from '../components/Icon';
 import { Soon } from '../components/Soon';
 
-const TEMPLATES: FieldTemplateId[] = ['futsal', 'basketball', 'tennis', 'custom'];
+const TEMPLATES: FieldTemplateId[] = ['futsal', 'soccer', 'tennis', 'custom'];
 
 const fmtM = (v: number) => (v >= 1 ? `${v} m` : `${+(v * 100).toFixed(1)} cm`);
 

@@ -132,6 +132,25 @@ const paths: Record<string, ReactNode> = {
       <path d="m3.5 12 8.5 4.5 8.5-4.5M3.5 16l8.5 4.5 8.5-4.5" />
     </>
   ),
+  camera: (
+    <>
+      <path d="M3 8.5A1.5 1.5 0 0 1 4.5 7h9A1.5 1.5 0 0 1 15 8.5v7a1.5 1.5 0 0 1-1.5 1.5h-9A1.5 1.5 0 0 1 3 15.5v-7Z" />
+      <path d="m15 10.5 5.5-3v9l-5.5-3" />
+    </>
+  ),
+  topview: (
+    <>
+      <rect x="4" y="6" width="16" height="12" rx="1.5" />
+      <path d="M12 6v12" />
+      <circle cx="12" cy="12" r="2.5" />
+    </>
+  ),
+  goal: (
+    <>
+      <path d="M4 19V7h16v12" />
+      <path d="M4 7l3 4h10l3-4M7 11v8M17 11v8M10 11v8M14 11v8M7 15h10" />
+    </>
+  ),
 };
 
 export type IconName = keyof typeof paths;

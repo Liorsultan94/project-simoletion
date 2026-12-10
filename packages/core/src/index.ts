@@ -5,4 +5,6 @@ export * from './config/load.js';
 export * from './config/derived.js';
 export * from './protocol/version.js';
 export * from './protocol/messages.js';
-export * from './fields/defaults.js';
+export * from './math/vec2.js';
+export * from './geo/frames.js';
+export * from './fields/index.js';
