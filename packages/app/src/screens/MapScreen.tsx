@@ -10,6 +10,7 @@ import { fitCamera, renderScene, type Layers, type Viewport } from '../canvas/sc
 import { drawOverlay } from '../canvas/overlay';
 
 const Stadium3D = lazy(() => import('../three/Stadium3D'));
+const BOOT_KEY = 'fm.map.3d.booting'; // same key as in three/Stadium3D (kept here so the 3D chunk stays lazy)
 
 type LayerKey = keyof Layers;
 const LAYERS: { key: LayerKey; color: string }[] = [
@@ -33,13 +34,27 @@ export function MapScreen() {
     grass: true, preview: true, plan: false, furniture: true, robot: true, truth: true,
   });
   const [follow, setFollow] = useState(false);
+  const [crashed3d] = useState(() => {
+    try {
+      const was = localStorage.getItem(BOOT_KEY) !== null;
+      localStorage.removeItem(BOOT_KEY);
+      return was;
+    } catch {
+      return false;
+    }
+  });
   const [view, setView] = useState<'2d' | '3d'>(() => {
     try {
-      return localStorage.getItem(VIEW_KEY) === '3d' ? '3d' : '2d';
+      // the last 3D start never finished (the page was killed): open the 2D map instead
+      return localStorage.getItem(VIEW_KEY) === '3d' && !crashed3d ? '3d' : '2d';
     } catch {
       return '2d';
     }
   });
+  const toast = useApp((s) => s.toast);
+  useEffect(() => {
+    if (crashed3d) toast(t('map.3dCrashed'), 'warn');
+  }, [crashed3d, toast]);
 
   const config = useApp((s) => s.config);
   const tel = useApp((s) => s.telemetry);
@@ -201,7 +216,7 @@ export function MapScreen() {
         <canvas ref={canvasRef} className="map-canvas" aria-label={t('map.title')} data-testid="map-canvas" />
       ) : (
         <Suspense fallback={<div className="map-loading">{t('map.loading3d')}</div>}>
-          <Stadium3D field={field} frame={fieldFrame} pose={pose} truth={tel?.truth ?? null} look={look} layers={layers} />
+          <Stadium3D field={field} frame={fieldFrame} pose={pose} truth={tel?.truth ?? null} look={look} layers={layers} onFail={() => setViewMode('2d')} />
         </Suspense>
       )}
 

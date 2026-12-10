@@ -2,6 +2,7 @@ import { useApp, type Screen } from './store';
 import { StatusBar } from './components/StatusBar';
 import { Dock } from './components/Dock';
 import { EStopBanner, Toasts } from './components/Toasts';
+import { ErrorBoundary } from './components/ErrorBoundary';
 import { MapScreen } from './screens/MapScreen';
 import { FieldScreen } from './screens/FieldScreen';
 import { DriveScreen } from './screens/DriveScreen';
@@ -29,7 +30,9 @@ export function App() {
       <StatusBar />
       <main className={`screen screen-${screen}`} key={screen}>
         <EStopBanner />
-        <Current />
+        <ErrorBoundary resetKey={screen}>
+          <Current />
+        </ErrorBoundary>
       </main>
       <Toasts />
     </div>

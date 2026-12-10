@@ -71,11 +71,23 @@ export class StadiumEngine {
   /** Fraction of the viewport height covered by UI at the bottom (the mission card). */
   bottomInset = 0;
   onPresetChange: ((p: CamPreset | null) => void) | null = null;
+  /** Called once when WebGL is lost or a frame throws; the view should fall back to 2D. */
+  onFail: ((why: string) => void) | null = null;
+  private failed = false;
+  private frames = 0;
+  /** Called once, after the first frames have been drawn. */
+  onReady: (() => void) | null = null;
+  private disposed = false;
 
   constructor(private host: HTMLElement) {
     this.mobile = Math.min(window.innerWidth, window.innerHeight) < 600;
-    const r = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
-    r.setPixelRatio(Math.min(window.devicePixelRatio || 1, this.mobile ? 1.75 : 2));
+    // phones (often inside an in-app browser) get far less GPU memory: no MSAA, lower resolution
+    const r = new THREE.WebGLRenderer({ antialias: !this.mobile, powerPreference: this.mobile ? 'default' : 'high-performance' });
+    r.setPixelRatio(Math.min(window.devicePixelRatio || 1, this.mobile ? 1.25 : 2));
+    r.domElement.addEventListener('webglcontextlost', (e) => {
+      e.preventDefault();
+      this.fail('context-lost');
+    });
     r.toneMapping = THREE.ACESFilmicToneMapping;
     r.toneMappingExposure = 0.86;
     r.outputColorSpace = THREE.SRGBColorSpace;
@@ -107,7 +119,7 @@ export class StadiumEngine {
     this.scene.add(hemi);
     this.sun = new THREE.DirectionalLight(0xfff0d8, 3.1);
     this.sun.castShadow = true;
-    const sm = this.mobile ? 2048 : 4096;
+    const sm = this.mobile ? 1024 : 4096;
     this.sun.shadow.mapSize.set(sm, sm);
     this.sun.shadow.bias = -0.00025;
     this.sun.shadow.normalBias = 0.03;
@@ -133,8 +145,14 @@ export class StadiumEngine {
     this.ro.observe(host);
     this.resize();
     const loop = () => {
+      if (this.failed) return;
       this.raf = requestAnimationFrame(loop);
-      this.tick();
+      try {
+        this.tick();
+        if (++this.frames === 3) this.onReady?.();
+      } catch (err) {
+        this.fail(err instanceof Error ? err.message : String(err));
+      }
     };
     loop();
   }
@@ -245,7 +263,7 @@ export class StadiumEngine {
       this.surroundings = null;
     }
     const maxTex = this.renderer.capabilities.maxTextureSize;
-    const bakePx = Math.min(maxTex, this.mobile ? 3072 : 4096);
+    const bakePx = Math.min(maxTex, this.mobile ? 2048 : 4096);
     const baked = field ? bakeField(field, layers, bakePx, look) : null;
     const aniso = this.renderer.capabilities.getMaxAnisotropy();
     let stripes;
@@ -466,7 +484,17 @@ export class StadiumEngine {
     this.sun.shadow.radius = full ? 3 : 4;
   }
 
+  private fail(why: string): void {
+    if (this.failed) return;
+    this.failed = true;
+    cancelAnimationFrame(this.raf);
+    this.onFail?.(why);
+  }
+
   dispose(): void {
+    if (this.disposed) return;
+    this.disposed = true;
+    this.failed = true;
     cancelAnimationFrame(this.raf);
     this.ro.disconnect();
     this.controls.dispose();

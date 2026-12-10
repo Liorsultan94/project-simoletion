@@ -6,6 +6,13 @@ import { Icon, type IconName } from '../components/Icon';
 import { t } from '../i18n';
 import { StadiumEngine, type CamPreset } from './engine';
 
+/** Set while the 3D view is starting; if it is still set on the next load, that start crashed the page. */
+export const BOOT_KEY = 'fm.map.3d.booting';
+const store = {
+  set: (k: string, v: string) => { try { localStorage.setItem(k, v); } catch { /* ignore */ } },
+  del: (k: string) => { try { localStorage.removeItem(k); } catch { /* ignore */ } },
+};
+
 interface Props {
   field: FieldDef | null;
   frame: FieldFrame;
@@ -13,6 +20,8 @@ interface Props {
   truth?: Pose | null;
   look: RobotLook;
   layers: Layers;
+  /** The view could not run: show the 2D map instead. */
+  onFail?: () => void;
 }
 
 const PRESETS: { key: CamPreset; icon: IconName }[] = [
@@ -23,7 +32,7 @@ const PRESETS: { key: CamPreset; icon: IconName }[] = [
 ];
 
 /** 3D stadium view of the map (decision 14). Loaded lazily: three.js is only fetched when this view is opened. */
-export default function Stadium3D({ field, frame, pose, truth = null, look, layers }: Props) {
+export default function Stadium3D({ field, frame, pose, truth = null, look, layers, onFail }: Props) {
   const hostRef = useRef<HTMLDivElement>(null);
   const engineRef = useRef<StadiumEngine | null>(null);
   const [preset, setPreset] = useState<CamPreset | null>('broadcast');
@@ -33,13 +42,20 @@ export default function Stadium3D({ field, frame, pose, truth = null, look, laye
     const host = hostRef.current;
     if (!host) return;
     let engine: StadiumEngine;
+    store.set(BOOT_KEY, '1');
     try {
       engine = new StadiumEngine(host);
     } catch {
+      store.del(BOOT_KEY);
       setFailed(true);
       return;
     }
     engine.onPresetChange = (p) => setPreset(p);
+    engine.onReady = () => store.del(BOOT_KEY);
+    engine.onFail = () => {
+      store.del(BOOT_KEY);
+      setFailed(true);
+    };
     engineRef.current = engine;
     // the mission card covers the bottom of the map
     const card = host.parentElement?.querySelector('.map-bottom');
@@ -52,6 +68,7 @@ export default function Stadium3D({ field, frame, pose, truth = null, look, laye
     const ro = card ? new ResizeObserver(inset) : null;
     if (card) ro!.observe(card);
     return () => {
+      store.del(BOOT_KEY); // leaving the view on purpose is not a crash
       ro?.disconnect();
       engine.dispose();
       engineRef.current = null;
@@ -60,11 +77,19 @@ export default function Stadium3D({ field, frame, pose, truth = null, look, laye
 
   const geoKey = JSON.stringify(look.geo);
   useEffect(() => {
-    engineRef.current?.setField(field, frame, layers, look);
+    try {
+      engineRef.current?.setField(field, frame, layers, look);
+    } catch {
+      setFailed(true);
+    }
   }, [field, frame, layers.grass, layers.preview, layers.plan, layers.furniture, geoKey]); // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => {
-    engineRef.current?.setRobot(pose, look, layers.robot, truth, layers.truth);
+    try {
+      engineRef.current?.setRobot(pose, look, layers.robot, truth, layers.truth);
+    } catch {
+      setFailed(true);
+    }
   }, [pose.x, pose.y, pose.theta, look.state, look.tank, geoKey, layers.robot, layers.truth, truth?.x, truth?.y, truth?.theta]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const choose = (p: CamPreset) => {
@@ -72,10 +97,22 @@ export default function Stadium3D({ field, frame, pose, truth = null, look, laye
     engineRef.current?.setPreset(p);
   };
 
+  // free the GPU memory as soon as the view gives up
+  useEffect(() => {
+    if (failed) engineRef.current?.dispose();
+  }, [failed]);
+
   if (failed) {
     return (
       <div className="map-loading" data-testid="map-3d">
-        <p style={{ maxWidth: 320, textAlign: 'center', padding: 16 }}>{t('map.no3d')}</p>
+        <div className="no3d">
+          <p>{t('map.no3d')}</p>
+          {onFail && (
+            <button type="button" className="btn primary sm" onClick={onFail}>
+              {t('map.back2d')}
+            </button>
+          )}
+        </div>
       </div>
     );
   }

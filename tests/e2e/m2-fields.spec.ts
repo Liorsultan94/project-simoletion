@@ -60,3 +60,15 @@ test('map switches between 2D and 3D', async ({ page }) => {
   await expect(page.getByTestId('map-canvas')).toBeVisible();
   await expect(page.getByTestId('estop')).toBeVisible();
 });
+
+test('a 3D start that crashed the page reopens the 2D map', async ({ page }) => {
+  await page.goto('/#map');
+  await page.evaluate(() => {
+    localStorage.setItem('fm.map.view', '3d');
+    localStorage.setItem('fm.map.3d.booting', '1'); // left behind by a start that never finished
+  });
+  await page.reload();
+  await expect(page.getByTestId('map-canvas')).toBeVisible();
+  await expect(page.getByText('תצוגת התלת-ממד לא הצליחה לעלות')).toBeVisible();
+  await expect(page.getByTestId('estop')).toBeVisible();
+});
