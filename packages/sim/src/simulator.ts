@@ -17,6 +17,7 @@ import { MarkingMetrics, paintReport, type PaintReport } from './metrics.js';
 export interface MissionResults extends PaintReport {
   rms: number;
   max: number;
+  corner: number;
   timeS: number;
   estTimeS: number;
   paintL: number;
@@ -749,6 +750,7 @@ export class Simulator {
     return {
       rms: this.metrics.rms,
       max: this.metrics.max,
+      corner: this.metrics.corner,
       ...rep,
       timeS: this.t - this.missionT0,
       estTimeS: this.plan.estTimeS,

@@ -144,6 +144,7 @@ describe('M5 acceptance (spec ch. 19): full futsal on the true pose', () => {
     expect(r.coverage).toBeGreaterThan(0.98);
     expect(r.overspray).toBeLessThan(0.05);
     expect(r.gaps).toBe(0);
+    expect(r.corner).toBeLessThan(0.03);
     expect(r.thicknessMm).toBeGreaterThan(0.12);
     expect(r.thicknessMm).toBeLessThan(0.18);
     expect(Math.abs(r.timeS - r.estTimeS) / r.estTimeS).toBeLessThan(0.25);

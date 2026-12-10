@@ -9,6 +9,8 @@ export class MarkingMetrics {
   private sum2 = 0;
   private sumT = 0;
   max = 0;
+  /** Largest error near the ends of the items [m]. */
+  corner = 0;
   private lastPath: Path | null = null;
   private s = 0;
 
@@ -16,6 +18,7 @@ export class MarkingMetrics {
     this.sum2 = 0;
     this.sumT = 0;
     this.max = 0;
+    this.corner = 0;
     this.lastPath = null;
     this.s = 0;
   }
@@ -35,6 +38,8 @@ export class MarkingMetrics {
     this.sum2 += d * d * dt;
     this.sumT += dt;
     this.max = Math.max(this.max, d);
+    // corners: the first and last 30 cm of each painted item (spec ch. 17)
+    if (this.s < 0.3 || this.s > path.length - 0.3) this.corner = Math.max(this.corner, d);
   }
 
   get rms(): number {

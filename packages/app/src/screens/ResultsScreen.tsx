@@ -22,7 +22,7 @@ const METRICS: Metric[] = [
   { key: 'results.metric.coverage', target: '≥ 95%', get: (r) => ({ text: pct(r.coverage), ok: r.coverage >= 0.95 }) },
   { key: 'results.metric.overspray', target: '≤ 5%', get: (r) => ({ text: pct(r.overspray), ok: r.overspray <= 0.05 }) },
   { key: 'results.metric.gaps', target: '0', get: (r) => ({ text: String(r.gaps), ok: r.gaps === 0 }) },
-  { key: 'results.metric.corners', target: '≤ 3 cm', get: () => null },
+  { key: 'results.metric.corners', target: '≤ 3 cm', get: (r) => (r.corner === undefined ? null : { text: cm(r.corner), ok: r.corner <= 0.03 }) },
   {
     key: 'results.metric.thickness',
     target: '0.15 ± 0.03 mm',
