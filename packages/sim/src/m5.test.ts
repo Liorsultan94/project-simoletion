@@ -37,7 +37,7 @@ function coverage(sim: Simulator, c: Config): number {
   let ok = 0;
   for (const p of field.primitives) {
     if (p.kind === 'dot') continue;
-    const path = new Path([segFromPrimitive(p)]);
+    const path = new Path([segFromPrimitive(p, false)]);
     const step = 0.01;
     for (let s = w / 2; s <= path.length - w / 2; s += step) {
       const r = path.at(s);
@@ -59,7 +59,7 @@ describe('planner (spec ch. 10)', () => {
     const c = cfg();
     const f = buildField('futsal');
     const plan = planMission(f, { x: -1, y: -1, theta: 0 }, opts(c), () => performance.now());
-    const lineLen = f.primitives.reduce((a, p) => a + (p.kind === 'dot' ? 0 : new Path([segFromPrimitive(p)]).length), 0);
+    const lineLen = f.primitives.reduce((a, p) => a + (p.kind === 'dot' ? 0 : new Path([segFromPrimitive(p, false)]).length), 0);
     expect(plan.totalPaintLen).toBeCloseTo(lineLen, 1);
     expect(plan.planMs).toBeLessThan(500);
     expect(plan.items.length).toBeGreaterThan(3);
@@ -86,7 +86,7 @@ describe('planner (spec ch. 10)', () => {
 
 describe('path projection', () => {
   it('tracks across the seam of a full circle', () => {
-    const circle = new Path([segFromPrimitive({ kind: 'arc', id: 'c', c: { x: 0, y: 0 }, r: 3, a0: 0, a1: 2 * Math.PI })]);
+    const circle = new Path([segFromPrimitive({ kind: 'arc', id: 'c', c: { x: 0, y: 0 }, r: 3, a0: 0, a1: 2 * Math.PI }, false)]);
     const L = circle.length;
     const near = circle.at(L - 0.01).p;
     expect(circle.project(near, L - 0.3, L)).toBeGreaterThan(L - 0.05);
@@ -139,6 +139,16 @@ describe('M5 acceptance (spec ch. 19): full futsal on the true pose', () => {
   it('coverage ≥ 98%', () => {
     expect(coverage(sim, c)).toBeGreaterThan(0.98);
   });
+  it('reports results with the done event (spec ch. 17)', () => {
+    const r = sim.results()!;
+    expect(r.coverage).toBeGreaterThan(0.98);
+    expect(r.overspray).toBeLessThan(0.05);
+    expect(r.gaps).toBe(0);
+    expect(r.thicknessMm).toBeGreaterThan(0.12);
+    expect(r.thicknessMm).toBeLessThan(0.18);
+    expect(Math.abs(r.timeS - r.estTimeS) / r.estTimeS).toBeLessThan(0.25);
+    expect(Math.abs(r.paintL - r.estPaintL) / r.estPaintL).toBeLessThan(0.15);
+  });
 });
 
 describe('mission states (spec ch. 12)', () => {
@@ -190,6 +200,25 @@ describe('mission states (spec ch. 12)', () => {
     }
     expect(minT).toBeGreaterThan(0.5 * target);
     expect(maxT).toBeLessThan(1.6 * target);
+  });
+
+  it('the robot tracks its tank while marking, and an empty tank pauses the job', () => {
+    const c = cfg({ paint: { initialL: 0.3 } });
+    const sim = new Simulator({ config: c, start: { x: -1, y: -1, theta: 0 }, frame: FRAME });
+    sim.runFor(0.6);
+    sim.handle({ type: 'field.load', template: 'futsal' });
+    sim.runFor(6);
+    sim.handle({ type: 'mission.plan' });
+    sim.handle({ type: 'mission.start' });
+    sim.runFor(15);
+    expect(sim.state).toBe('MARKING');
+    const t0 = sim.telemetry().paint.tankL;
+    sim.runFor(20);
+    expect(sim.telemetry().paint.tankL).toBeLessThan(t0);
+    sim.runFor(200);
+    expect(sim.state).toBe('PAUSED');
+    expect(sim.paint.valveOpen).toBe(false);
+    expect(sim.drainEvents().some((e) => e.code === 'fault.tank_empty')).toBe(true);
   });
 
   it('abort returns to IDLE with the pump off', () => {

@@ -187,8 +187,8 @@
   "results.metric.gaps": "חורים",
   "results.metric.corners": "דיוק פינות",
   "results.metric.thickness": "עובי",
-  "results.metric.time": "זמן, צבע, אנרגיה",
-  "results.heatmap": "מפת חום של שגיאה",
+  "results.metric.time": "זמן משימה",
+  "results.heatmap": "הצבע על המגרש",
   "results.exportPdf": "ייצוא דוח PDF",
   "settings.title": "הגדרות וכיול",
   "settings.subtitle": "כל הפרמטרים נטענים מ-config/default.json. שינויים נשמרים בדפדפן.",
@@ -321,7 +321,7 @@
   "field.param.serviceFromNet": "קו הגשה מהרשת",
   "field.param.centerMark": "סימן אמצע",
   "logs.waiting": "ממתין לנתונים",
-  "results.note": "המדדים יחושבו מהשוואת הצבע שנצבע בפועל לקווים המתוכננים (פרק 17).",
+  "results.note": "המדדים מחושבים מהשוואת הצבע שנצבע בפועל לקווים המתוכננים (פרק 17). בסימולציה — מול המיקום האמיתי.",
   "drive.hold": "החזיקו וגררו",
   "sim.note": "הסימולציה רצה ב-Web Worker בקצב של 200 הרץ: פיזיקה עם החלקה ושגיאות כיול, אנקודרים, RTK וסוללה. שינוי Seed נכנס לתוקף באיפוס.",
   "settings.noResults": "לא נמצאו פרמטרים",
@@ -506,5 +506,11 @@
   "event.mission.aborted": "המשימה בוטלה",
   "event.mission.done": "כל הקווים סומנו",
   "lines.now": "מסמן עכשיו",
-  "sim.quickAB": "A/B מהיר"
+  "sim.quickAB": "A/B מהיר",
+  "results.pass": "עומד ביעד",
+  "results.fail": "לא עומד ביעד",
+  "results.metric.paint": "צבע שנצרך",
+  "results.est": "הערכה: {v}",
+  "results.done": "המשימה הושלמה: {len} מ׳ קווים",
+  "results.empty": "עוד לא הושלמה משימה. תכננו והתחילו סימון במסך המפה — כשהמשימה תסתיים, יופיעו כאן המדדים."
 }

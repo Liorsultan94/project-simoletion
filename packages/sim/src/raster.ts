@@ -47,6 +47,17 @@ export class PaintRaster {
     return t[(j - Math.floor(j / TILE) * TILE) * TILE + (i - Math.floor(i / TILE) * TILE)]!;
   }
 
+  /** Every painted cell: index (i, j) on the 1 cm grid and its thickness [mm]. */
+  *cells(): Generator<[number, number, number]> {
+    for (const [k, t] of this.tiles) {
+      const [tx, ty] = k.split(',').map(Number) as [number, number];
+      for (let n = 0; n < t.length; n++) {
+        const th = t[n]!;
+        if (th > 0) yield [tx * TILE + (n % TILE), ty * TILE + Math.floor(n / TILE), th];
+      }
+    }
+  }
+
   /** Total paint volume on the ground [m³]. */
   volumeM3(): number {
     let mm = 0;

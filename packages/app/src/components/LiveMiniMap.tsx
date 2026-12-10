@@ -10,9 +10,9 @@ import { t } from '../i18n';
 const FOLLOW_SPAN_M = 9;
 
 /** A small live map for the drive screen: follows the robot, or shows the whole field. */
-export function LiveMiniMap() {
+export function LiveMiniMap({ initialMode = 'follow' }: { initialMode?: 'follow' | 'field' } = {}) {
   const ref = useRef<HTMLCanvasElement>(null);
-  const [mode, setMode] = useState<'follow' | 'field'>('follow');
+  const [mode, setMode] = useState<'follow' | 'field'>(initialMode);
   const config = useApp((s) => s.config);
   const tel = useApp((s) => s.telemetry);
   const parked = useApp((s) => s.parkedPose);

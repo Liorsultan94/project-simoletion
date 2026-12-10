@@ -10,6 +10,7 @@ import { NullTransport } from '../transport/NullTransport';
 import { SimTransport } from '../transport/SimTransport';
 import { tk } from '../i18n';
 import { paintLayer } from '../canvas/paintLayer';
+import type { MissionResults } from '@fm/sim';
 
 export const SCREENS = ['map', 'field', 'drive', 'sim', 'logs', 'results', 'settings'] as const;
 export type Screen = (typeof SCREENS)[number];
@@ -74,6 +75,8 @@ interface AppState {
   /** Start the in-browser simulator (spec ch. 2) and stream its telemetry into the store. */
   connectSim(): void;
   disconnect(): void;
+  /** Results of the last finished mission (simulation, spec ch. 17). */
+  results: MissionResults | null;
   /** The robot's mission plan (spec ch. 10), as last sent by the robot. */
   plan: MissionPlan | null;
   /** Send the selected field to the robot (on connect and whenever it changes). */
@@ -232,6 +235,8 @@ export const useApp = create<AppState>((set, get) => ({
       }),
       tr.on('event', (ev) => {
         set((s) => ({ events: [...s.events.slice(-(EVENTS_MAX - 1)), ev] }));
+        if (ev.code === 'mission.done' && ev.data) set({ results: ev.data as MissionResults });
+        if (ev.code === 'mission.ready') set({ results: null });
         if (ev.level !== 'info' && ev.code !== 'estop') {
           const text = tk(`event.${ev.code}`);
           get().toast(text === `event.${ev.code}` ? ev.message : text, ev.level === 'fault' ? 'danger' : 'warn');
@@ -252,6 +257,7 @@ export const useApp = create<AppState>((set, get) => ({
     });
   },
   plan: null,
+  results: null,
   syncField: () => {
     const s = get();
     if (s.transport.kind === 'none') return;

@@ -12,7 +12,18 @@ import {
 } from './drive.js';
 import { odometryStep, rk4Pose } from './kinematics.js';
 import { lineWidth, nozzleFlow, PaintHardware, paintSpeed } from './paint.js';
-import { MarkingMetrics } from './metrics.js';
+import { MarkingMetrics, paintReport, type PaintReport } from './metrics.js';
+
+export interface MissionResults extends PaintReport {
+  rms: number;
+  max: number;
+  timeS: number;
+  estTimeS: number;
+  paintL: number;
+  estPaintL: number;
+  paintedLen: number;
+  lineLen: number;
+}
 import { PaintRaster, TILE } from './raster.js';
 
 export interface SimInit {
@@ -100,6 +111,8 @@ export class Simulator {
   private planDirty = true;
   exec: MissionExecutor | null = null;
   readonly metrics = new MarkingMetrics();
+  private missionT0 = 0;
+  private missionV0 = 0;
 
   /** Paint left in the tank (truth) [L]. */
   get tankL(): number {
@@ -243,6 +256,8 @@ export class Simulator {
         if (!this.plan) return;
         this.exec = new MissionExecutor(this.plan, () => this.config, paintSpeed(this.config));
         this.metrics.reset();
+        this.missionT0 = this.t;
+        this.missionV0 = this.paint.emittedM3;
         this.paint.pumpOn = true;
         this.sprayArmed = false;
         this.state = 'READY';
@@ -412,6 +427,14 @@ export class Simulator {
   /** Robot software at the control rate: shape the joystick command and send wheel targets. */
   private controlStep(dtc: number): void {
     const c = this.config;
+    // the robot's own tank level: flow model over the valve-open time (decision 19)
+    if (this.paint.valveCmd) this.tankEst = Math.max(0, this.tankEst - nozzleFlow(c, this.pressureMeas) * dtc * 1000);
+    if (this.state === 'MARKING' && this.tankEst < 0.1) {
+      // spec ch. 12: empty tank pauses the job so the tank can be refilled
+      this.state = 'PAUSED';
+      this.paint.setValve(false, this.t);
+      this.emit('fault', 'fault.tank_empty', 'Paint tank empty');
+    }
     if (this.state === 'READY' && this.pressureMeas >= 0.8 * c.pump.setPressureBar) {
       this.state = 'MARKING';
       this.emit('info', 'mission.marking', 'Marking');
@@ -443,7 +466,7 @@ export class Simulator {
         this.state = 'DONE';
         this.paint.setValve(false, this.t);
         this.paint.pumpOn = false;
-        this.emit('info', 'mission.done', 'All lines marked');
+        this.emit('info', 'mission.done', 'All lines marked', this.results());
       }
       return;
     }
@@ -502,7 +525,6 @@ export class Simulator {
       }
     } else this.puddleSince = null;
     this.paint.setValve(want, this.t);
-    if (this.paint.valveCmd) this.tankEst = Math.max(0, this.tankEst - nozzleFlow(c, this.pressureMeas) * dtc * 1000);
   }
 
   /** Encoders (cpr counts per wheel turn) → odometry with the nominal R and b. */
@@ -580,6 +602,24 @@ export class Simulator {
     };
   }
 
+  /** Results of the run so far (spec ch. 17), from the truth: simulation only. */
+  results(): MissionResults | null {
+    if (!this.plan || !this.field) return null;
+    const c = this.config;
+    const rep = paintReport(this.field, this.raster, lineWidth(c), c.paint.wetThicknessMm);
+    return {
+      rms: this.metrics.rms,
+      max: this.metrics.max,
+      ...rep,
+      timeS: this.t - this.missionT0,
+      estTimeS: this.plan.estTimeS,
+      paintL: (this.paint.emittedM3 - this.missionV0) * 1000,
+      estPaintL: this.plan.estPaintL,
+      paintedLen: this.exec?.paintedLen ?? 0,
+      lineLen: this.plan.totalPaintLen,
+    };
+  }
+
   /** The plan, once after each change (null when nothing new). */
   planMessage(): PlanMsg | null {
     if (!this.planDirty) return null;
@@ -594,8 +634,8 @@ export class Simulator {
     return { type: 'paint.tiles', t: this.t, cell: this.raster.cell, tile: TILE, reset: all || undefined, tiles };
   }
 
-  private emit(level: EventMsg['level'], code: string, message: string): void {
-    this.events.push({ type: 'event', t: this.t, level, code, message });
+  private emit(level: EventMsg['level'], code: string, message: string, data?: unknown): void {
+    this.events.push({ type: 'event', t: this.t, level, code, message, ...(data !== undefined ? { data } : {}) });
   }
 }
 

@@ -769,3 +769,9 @@ main.screen > :not(.estop-banner) { animation: enter 0.24s ease both; }
 .meter .bar i { display: block; height: 100%; background: var(--accent); border-radius: inherit; transition: width 0.2s; }
 .meter b { text-align: end; font-weight: 600; }
 .badge.info { background: #eff8ff; color: #175cd3; border-color: #b2ddff; }
+
+/* results */
+.metric.ok .val { color: var(--green); }
+.metric.bad .val { color: var(--amber, #d97706); }
+.metric .badge { justify-self: start; }
+.results-map .mini-map { height: min(56vh, 520px); }
