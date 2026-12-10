@@ -2,6 +2,7 @@ import { useApp } from '../store';
 import { useCurrentField } from '../store/field';
 import { t, tk } from '../i18n';
 import { EStopButton } from './Dock';
+import { batteryTone, tankTone } from '../ui/levels';
 
 const fmt = (x: number, d = 1) => x.toFixed(d);
 const r1 = (x: number) => Math.round(x * 10) / 10;
@@ -76,15 +77,13 @@ export function BrandGlyph() {
   );
 }
 
-type Tone = 'ok' | 'warn' | 'bad';
-const tone = (f: number, warn: number, bad: number): Tone => (f <= bad ? 'bad' : f <= warn ? 'warn' : 'ok');
 
 /** Battery: icon with fill, percent and voltage. Before connecting, the value a run starts with. */
 function BatteryGauge() {
   const tel = useApp((s) => s.telemetry);
   const soc = tel ? tel.battery.soc : 1;
   const pct = Math.round(Math.max(0, Math.min(1, soc)) * 100);
-  const tn = tone(soc, 0.2, 0.1);
+  const tn = batteryTone(soc);
   return (
     <span
       className={`gauge-chip ${tn} ${tel ? '' : 'idle'}`}
@@ -109,7 +108,7 @@ function TankGauge() {
   const cfg = useApp((s) => s.config.paint);
   const litres = tel ? tel.paint.tankL : cfg.initialL;
   const f = cfg.tankVolumeL > 0 ? Math.max(0, Math.min(1, litres / cfg.tankVolumeL)) : 0;
-  const tn = tone(f, 0.2, 0.05);
+  const tn = tankTone(f);
   return (
     <span
       className={`gauge-chip ${tn} ${tel ? '' : 'idle'}`}
