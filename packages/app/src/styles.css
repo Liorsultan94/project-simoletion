@@ -318,7 +318,6 @@ main.screen {
 .tpl:hover { border-color: var(--line-2); transform: translateY(-1px); }
 .tpl:focus-visible { outline: none; box-shadow: var(--ring); }
 .tpl[aria-checked='true'] { border-color: var(--green); background: linear-gradient(180deg, rgb(34 192 122 / 0.12), var(--surface)); box-shadow: 0 0 0 1px var(--green), 0 12px 30px -16px rgb(34 192 122 / 0.6); }
-.tpl svg { width: 100%; height: auto; border-radius: 10px; display: block; }
 .tpl .name { font-weight: 650; font-size: 14.5px; display: flex; align-items: center; justify-content: space-between; gap: 6px; }
 .tpl .desc { color: var(--muted); font-size: 12.5px; }
 
@@ -453,3 +452,42 @@ main.screen {
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation: none !important; transition: none !important; }
 }
+
+/* ---- field screen */
+.tpl-grid { grid-template-columns: repeat(2, 1fr); }
+@media (min-width: 700px) { .tpl-grid { grid-template-columns: repeat(3, 1fr); } }
+@media (min-width: 1200px) { .tpl-grid { grid-template-columns: repeat(6, 1fr); } }
+.tpl .thumb { position: relative; display: block; aspect-ratio: 16 / 10; border-radius: 10px; overflow: hidden; background: #16233a; box-shadow: inset 0 0 0 1px rgb(255 255 255 / 0.06); }
+.thumb-canvas { width: 100%; height: 100%; display: block; }
+.thumb-icon { position: absolute; inset: 0; display: grid; place-items: center; color: var(--muted); }
+.thumb-icon svg { width: 30px; height: 30px; }
+.field-hero { display: grid; gap: 16px; margin: 16px 0; padding: 12px; }
+@media (min-width: 900px) { .field-hero { grid-template-columns: 1.6fr 1fr; padding: 14px; } }
+.hero-preview { position: relative; aspect-ratio: 16 / 10; border-radius: 14px; overflow: hidden; background: #16233a; }
+.hero-preview .empty { position: absolute; inset: 0; align-content: center; }
+.hero-canvas { width: 100%; height: 100%; display: block; }
+.hero-side { display: grid; align-content: start; gap: 12px; padding: 4px; }
+.hero-side h2 { margin-bottom: 0; }
+.stat-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.stat { display: grid; gap: 2px; padding: 10px 12px; border-radius: 12px; background: var(--bg-2); border: 1px solid var(--line); }
+.stat .k { color: var(--muted); font-size: 12px; }
+.stat .v { font-weight: 700; font-size: 16px; }
+.checks { list-style: none; display: grid; gap: 6px; font-size: 13px; padding: 0; margin: 0; }
+.checks li { padding: 8px 10px; border-radius: 10px; border: 1px solid var(--line); }
+.checks li.ok { color: #6fe0ad; background: rgb(34 192 122 / 0.1); border-color: rgb(34 192 122 / 0.3); }
+.checks li.warn { color: #ffd28a; background: rgb(245 177 61 / 0.1); border-color: rgb(245 177 61 / 0.3); }
+.checks li.info { color: #a9c8ff; background: rgb(91 155 255 / 0.1); border-color: rgb(91 155 255 / 0.3); }
+.card h2 .push { margin-inline-start: auto; font-weight: 600; }
+.param-list { display: grid; gap: 10px; }
+.param-row { display: grid; grid-template-columns: 1fr 140px; gap: 4px 12px; align-items: center; font-size: 14px; }
+.param-row label { color: var(--text-2); }
+.param-row .field-err { grid-column: 1 / -1; }
+.param-input { position: relative; display: block; }
+.param-input .input { height: 38px; padding-inline-end: 40px; text-align: left; direction: ltr; }
+.param-input .unit { position: absolute; inset-inline-end: 10px; top: 50%; transform: translateY(-50%); color: var(--muted); font-size: 12px; pointer-events: none; }
+.input.bad { border-color: var(--red, #ef4a4f); box-shadow: 0 0 0 3px rgb(239 74 79 / 0.18); }
+.field-err { color: #ff9da0; font-size: 12.5px; }
+.custom-editor { display: grid; gap: 10px; }
+.input.code { height: auto; min-height: 180px; padding: 10px 12px; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 12.5px; line-height: 1.45; resize: vertical; }
+.row-btns { display: flex; flex-wrap: wrap; gap: 8px; }
+.code-hint { margin: 0; padding: 10px 12px; border-radius: 10px; background: var(--bg-2); border: 1px solid var(--line); color: var(--text-2); font: 11.5px/1.5 ui-monospace, SFMono-Regular, Menlo, monospace; overflow-x: auto; white-space: pre; text-align: left; }

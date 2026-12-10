@@ -3,7 +3,13 @@ import { defineConfig, devices } from '@playwright/test';
 export default defineConfig({
   testDir: 'tests/e2e',
   timeout: 30_000,
-  use: { baseURL: 'http://localhost:4173', trace: 'off' },
+  workers: 2, // the software-WebGL 3D test is memory hungry
+  use: {
+    baseURL: 'http://localhost:4173',
+    trace: 'off',
+    // software WebGL so the 3D view renders in headless CI
+    launchOptions: { args: ['--enable-unsafe-swiftshader', '--use-angle=swiftshader'] },
+  },
   webServer: {
     command: 'pnpm --filter @fm/app build && pnpm --filter @fm/app preview --port 4173 --strictPort',
     url: 'http://localhost:4173',
