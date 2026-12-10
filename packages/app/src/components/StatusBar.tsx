@@ -117,9 +117,9 @@ function TankGauge() {
       title={tel ? t('status.tankPaint') : t('top.startValue')}
     >
       <svg width="14" height="18" viewBox="0 0 14 18" aria-hidden="true">
-        <rect x="0.75" y="2.75" width="12.5" height="14.5" rx="2.5" fill="none" stroke="currentColor" strokeWidth="1.5" />
-        <rect x="4" y="0.5" width="6" height="2.5" rx="1" fill="currentColor" />
-        <rect x="2.75" y={4.75 + 10.5 * (1 - f)} width="8.5" height={10.5 * f} rx="1" className="fill" />
+        <rect x="0.75" y="2.75" width="12.5" height="14.5" rx="2.5" fill="#d0d5dd" stroke="#101828" strokeWidth="1.5" />
+        <rect x="4" y="0.5" width="6" height="2.5" rx="1" fill="#101828" />
+        <rect x="2.25" y={4.25 + 11.5 * (1 - f)} width="9.5" height={11.5 * f} rx="1.2" fill="#ffffff" />
       </svg>
       <span className="g-label">{t('status.tankPaint')}</span>
       <b className="num">
