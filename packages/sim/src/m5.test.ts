@@ -262,7 +262,10 @@ describe('M6 acceptance (spec ch. 19): full futsal on the EKF, seed 42', () => {
     expect(r.rms).toBeLessThan(0.02);
     expect(r.max).toBeLessThan(0.05);
   });
-  it('coverage ≥ 95%', () => expect(r.coverage).toBeGreaterThan(0.95));
+  it('coverage ≥ 95%, no gaps', () => {
+    expect(r.coverage).toBeGreaterThan(0.95);
+    expect(r.gaps).toBe(0);
+  });
   it('the EKF keeps GNSS innovations small and rejects few fixes', () => {
     const s = sim.ekf.status;
     expect(s.accepted).toBeGreaterThan(5000);

@@ -26,7 +26,7 @@ export function useMission(): MissionView {
 
   // A/B and the plan come from the robot
   const originSet = tel?.frame?.set === true;
-  const planned = state !== undefined && ['PLANNED', 'READY', 'MARKING', 'PAUSED', 'DONE'].includes(state);
+  const planned = state !== undefined && ['PLANNED', 'READY', 'MARKING', 'PAUSED', 'DONE', 'FAULT'].includes(state);
   const marked = state === 'DONE';
 
   const done: Record<Step, boolean> = {

@@ -73,6 +73,7 @@ export class MissionExecutor {
   private phase: Phase | null = null;
   private doneLen = 0;
   private stillSince: number | null = null;
+  private gateBadSince: number | null = null;
 
   constructor(
     readonly plan: MissionPlan,
@@ -209,7 +210,12 @@ export class MissionExecutor {
       Math.abs(k.ey) <= c.control.maxCrossTrackSpray &&
       x.v >= c.control.minSpraySpeedFraction * ph.vItem &&
       x.pressureBar >= 0.8 * c.pump.setPressureBar;
-    const valve = ok && ph.s >= sOn && ph.s < sOff;
+    // a single noisy tick must not chop the line (each close/open costs ~5 cm): the gate closes
+    // once a condition has failed for 0.1 s (decision 28); RTK loss is cut by the safety monitor
+    if (ok) this.gateBadSince = null;
+    else this.gateBadSince ??= x.t;
+    const gateOk = ok || x.t - this.gateBadSince! < 0.1;
+    const valve = gateOk && ph.s >= sOn && ph.s < sOff;
     // paint lands until the valve has shut: count the close delay in
     if (valve) ph.sprayedTo = Math.max(ph.sprayedTo, Math.min(ph.sOff, ph.s + x.v * c.valve.closeDelayS));
     this.paintedLen = this.doneLen + Math.max(0, Math.min(ph.sOff, ph.s) - ph.sItem);

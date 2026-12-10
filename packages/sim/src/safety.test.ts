@@ -32,6 +32,7 @@ describe('safety (spec ch. 12)', () => {
     sim.runFor(0.3);
     expect(sim.state).toBe('FAULT');
     expect(sim.paint.valveOpen).toBe(false); // no solenoid delay
+    expect(sim.telemetry().mission?.paintedLen).toBeGreaterThan(1); // progress is kept
     expect(codes(sim)).toContain('fault.rtk_lost');
     sim.runFor(2);
     expect(Math.abs(sim.telemetry().vel.v)).toBeLessThan(0.01);

@@ -532,5 +532,12 @@
   "event.sim.fault.on": "תקלה הוזרקה",
   "event.sim.fault.off": "תקלה בוטלה",
   "sim.scn.run": "הרצה",
-  "sim.scn.running": "רץ…"
+  "sim.scn.running": "רץ…",
+  "insp.item": "פריט {i}/{n}",
+  "sub.TRANSIT": "נסיעה",
+  "sub.ALIGN": "יישור",
+  "sub.PAINT_LINE": "צובע קו",
+  "sub.PAINT_ARC": "צובע קשת",
+  "sub.PAINT_DOT": "צובע נקודה",
+  "sub.NEXT_ITEM": "מעבר לפריט הבא"
 }

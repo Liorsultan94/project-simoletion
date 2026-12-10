@@ -9,6 +9,8 @@ import { MainAction } from './MainAction';
 const none = () => t('common.none');
 const deg = (r: number) => ((((r * 180) / Math.PI) % 360) + 360) % 360;
 
+const fmtEta = (s: number) => `${Math.floor(s / 60)}:${String(Math.round(s % 60)).padStart(2, '0')}`;
+
 /** Robot card: state ring around the robot, progress ring, and the main action. */
 export function RobotCard({ showAction = true }: { showAction?: boolean }) {
   const tel = useApp((s) => s.telemetry);
@@ -44,6 +46,15 @@ export function RobotCard({ showAction = true }: { showAction?: boolean }) {
           <span className="robot-pct">
             <b className="num">{Math.round(progress * 100)}%</b> {t('insp.progress')}
           </span>
+          {tel?.mission && state !== 'DONE' && (
+            <span className="robot-eta" data-testid="robot-eta">
+              {t('insp.item', { i: tel.mission.itemIndex + 1, n: tel.mission.itemCount })}
+              {' · '}
+              {tk(`sub.${tel.subState ?? 'NEXT_ITEM'}`)}
+              {' · '}
+              <span className="num" dir="ltr">{fmtEta(tel.mission.etaS)}</span>
+            </span>
+          )}
         </div>
       </div>
       {showAction && <MainAction />}

@@ -714,7 +714,7 @@ export class Simulator {
       t: this.t,
       state: this.state,
       subState: this.state === 'MARKING' && this.exec ? this.exec.sub : undefined,
-      mission: this.exec && ['READY', 'MARKING', 'PAUSED', 'DONE'].includes(this.state)
+      mission: this.exec && ['READY', 'MARKING', 'PAUSED', 'DONE', 'FAULT'].includes(this.state)
         ? {
             itemIndex: Math.min(this.exec.index, this.exec.plan.items.length - 1),
             itemCount: this.exec.plan.items.length,
