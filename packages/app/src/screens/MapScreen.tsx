@@ -15,7 +15,7 @@ import { BottomSheet } from '../components/BottomSheet';
 import { useWide } from '../hooks/useMedia';
 import { zoomAt, type Camera } from '../canvas/camera';
 import { paintLayer } from '../canvas/paintLayer';
-import { fitCamera, fitPoints, renderScene, type Layers, type Viewport } from '../canvas/scene2d';
+import { fitCamera, fitPoints, renderScene, simGround, type Layers, type Viewport } from '../canvas/scene2d';
 import { drawOverlay } from '../canvas/overlay';
 
 const Stadium3D = lazy(() => import('../three/Stadium3D'));
@@ -57,6 +57,7 @@ export function MapScreen() {
   }, [crashed3d, toast]);
 
   const config = useApp((s) => s.config);
+  const isSim = useApp((s) => s.transport.kind === 'sim');
   const tel = useApp((s) => s.telemetry);
   const fieldFrame = useApp((s) => s.fieldFrame);
   const parked = useApp((s) => s.parkedPose);
@@ -113,6 +114,7 @@ export function MapScreen() {
           sensor: scanning ? { x: pose.x + Math.sin(pose.theta) * config.scan.sideM, y: pose.y - Math.cos(pose.theta) * config.scan.sideM } : null,
         },
         guide: true,
+        ground: isSim ? simGround(config) : null,
         tracks: { pts: tracks, now: tel?.t ?? 0, fadeS: TRACK_FADE_S, halfTrack: config.robot.trackWidth / 2 },
         spraying: !!tel?.paint.valveOpen && (tel?.paint.flowLmin ?? 0) > 0,
         t: tel?.t ?? 0,

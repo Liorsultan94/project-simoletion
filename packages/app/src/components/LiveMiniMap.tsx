@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { fitCamera, renderScene, type Viewport } from '../canvas/scene2d';
+import { fitCamera, renderScene, simGround, type Viewport } from '../canvas/scene2d';
 import type { Camera } from '../canvas/camera';
 import { TRACK_FADE_S, useApp } from '../store';
 import { paintLayer } from '../canvas/paintLayer';
@@ -14,6 +14,7 @@ export function LiveMiniMap({ initialMode = 'follow', full = false }: { initialM
   const ref = useRef<HTMLCanvasElement>(null);
   const [mode, setMode] = useState<'follow' | 'field'>(initialMode);
   const config = useApp((s) => s.config);
+  const isSim = useApp((s) => s.transport.kind === 'sim');
   const tel = useApp((s) => s.telemetry);
   const parked = useApp((s) => s.parkedPose);
   const trail = useApp((s) => s.trail);
@@ -72,6 +73,7 @@ export function LiveMiniMap({ initialMode = 'follow', full = false }: { initialM
           tank: tel ? tel.paint.tankL / config.paint.tankVolumeL : 1,
         },
         guide: true,
+        ground: isSim ? simGround(config) : null,
         tracks: { pts: tracks, now: tel?.t ?? 0, fadeS: TRACK_FADE_S, halfTrack: config.robot.trackWidth / 2 },
         spraying: !!tel?.paint.valveOpen && (tel?.paint.flowLmin ?? 0) > 0,
         t: tel?.t ?? 0,

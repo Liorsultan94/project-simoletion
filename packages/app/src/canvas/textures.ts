@@ -126,6 +126,56 @@ function paintSpeckle(size: number, metres: number, rng: Rng): HTMLCanvasElement
   return out;
 }
 
+/** Packed soil with gravel and a few dry stalks: base colour, noise, pebbles with a lit side. */
+function soilTile(size: number, metres: number, rng: Rng): HTMLCanvasElement {
+  const [out, ox] = canvas(size);
+  ox.fillStyle = 'rgb(138, 112, 78)';
+  ox.fillRect(0, 0, size, size);
+  ox.drawImage(colorize(fbm(size, rng, [6, 20, 64, 200], [0.8, 0.6, 0.5, 0.45]), [112, 88, 60, 0.35], [180, 156, 118, 0.3], 1.3), 0, 0);
+  const pxPerM = size / metres;
+  const wrap = (x: number, y: number, r: number, draw: (x: number, y: number) => void) => {
+    for (const dx of [-size, 0, size]) for (const dy of [-size, 0, size]) {
+      if (x + dx < -r || x + dx > size + r || y + dy < -r || y + dy > size + r) continue;
+      draw(x + dx, y + dy);
+    }
+  };
+  for (let i = 0; i < 2600; i++) {
+    const x = rng.next() * size;
+    const y = rng.next() * size;
+    const r = (0.003 + rng.next() * rng.next() * 0.012) * pxPerM;
+    const g = 120 + rng.next() * 90;
+    const col = `rgb(${g}, ${g * 0.9}, ${g * 0.78})`;
+    wrap(x, y, r * 2, (px, py) => {
+      ox.fillStyle = 'rgba(40, 28, 15, 0.35)';
+      ox.beginPath();
+      ox.ellipse(px + r * 0.35, py + r * 0.35, r, r * 0.8, 0, 0, Math.PI * 2);
+      ox.fill();
+      ox.fillStyle = col;
+      ox.beginPath();
+      ox.ellipse(px, py, r, r * 0.8, rng.next() * Math.PI, 0, Math.PI * 2);
+      ox.fill();
+    });
+  }
+  // a few dry stalks and weeds
+  ox.lineCap = 'round';
+  for (let i = 0; i < 260; i++) {
+    const x = rng.next() * size;
+    const y = rng.next() * size;
+    const a = rng.next() * Math.PI * 2;
+    const L = (0.02 + rng.next() * 0.05) * pxPerM;
+    const green = rng.next() < 0.35;
+    ox.strokeStyle = green ? `rgba(80, 110, 40, ${0.5 + rng.next() * 0.3})` : `rgba(170, 150, 95, ${0.4 + rng.next() * 0.3})`;
+    ox.lineWidth = 0.004 * pxPerM;
+    wrap(x, y, L, (px, py) => {
+      ox.beginPath();
+      ox.moveTo(px, py);
+      ox.lineTo(px + Math.cos(a) * L, py + Math.sin(a) * L);
+      ox.stroke();
+    });
+  }
+  return out;
+}
+
 /** A tile drawn as a world-anchored pattern: `metres` = world size of one tile. */
 export interface WorldTile {
   img: HTMLCanvasElement;
@@ -143,6 +193,12 @@ export interface Textures {
   turf: WorldTile;
   /** Mid zoom shading under the blades: small light/dark tufts, 2 m tile. */
   tufts: WorldTile;
+  /** Grass seen from further away (about 6–40 px/m): fine streaky blades, 8 m tile. */
+  sward: WorldTile;
+  /** Bare soil and gravel around the grass area (simulator ground truth), 4 m tile. */
+  soil: WorldTile;
+  /** Soil seen from afar: soft, low-contrast colour variation, 32 m tile. */
+  soilFar: WorldTile;
   /** Brighter/coarser turf outside the mown area, 16 m tile. */
   rough: WorldTile;
   /** Painted line surface, 0.5 m tile. */
@@ -199,7 +255,14 @@ export function getTextures(): Textures {
   const tuftNoise = fbm(512, rng, [32, 96, 256], [0.8, 0.7, 0.6]);
   const tufts = colorize(tuftNoise, [8, 32, 8, 0.22], [160, 205, 100, 0.14], 2.0);
 
+  const sward = blades(512, 8, 26000, rng, { len: 0.13, width: 0.02, dir: -Math.PI / 2, spread: 3.0 });
+  const soil = soilTile(512, 4, rng);
+  const soilFar = colorize(fbm(512, rng, [5, 14, 40, 120], [0.8, 0.6, 0.45, 0.4]), [104, 82, 56, 0.5], [176, 150, 112, 0.42], 1.2);
+
   cache = {
+    sward: { img: sward, metres: 8 },
+    soil: { img: soil, metres: 4 },
+    soilFar: { img: soilFar, metres: 32 },
     turf: { img: turf, metres: 2 },
     tufts: { img: tufts, metres: 2 },
     macro: { img: macro, metres: 128 },

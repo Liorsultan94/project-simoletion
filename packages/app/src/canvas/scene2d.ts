@@ -54,6 +54,11 @@ export interface Scene {
   spraying?: boolean;
   /** Sim time, for the mist's flicker. */
   t?: number;
+  /**
+   * Simulator only (truth, for rendering): the real grass area as a world polygon. Outside it the
+   * ground is bare soil, so the edge the scan looks for can be seen.
+   */
+  ground?: ReadonlyArray<Vec2> | null;
 }
 
 /** Direction and length of a shadow cast by 1 m of height (sun in the south-west, ~50° up). */
@@ -132,14 +137,29 @@ function drawTurf(ctx: CanvasRenderingContext2D, cam: Camera, vp: Viewport, scen
   const bh = b.y1 - b.y0;
   applyWorldTransform(ctx, cam, vp.w, vp.h, vp.dpr);
 
-  // close in, the coarse noise layers would only show as blurry blotches: the blade mat takes over
+  // close in, the coarse noise layers would only show as blurry blotches: blade layers take over
   const near = smooth(25, 110, cam.scale);
+  const mid = smooth(2, 12, cam.scale);
+
+  const ground = scene.ground && scene.ground.length >= 3 ? scene.ground : null;
+  if (ground) {
+    ctx.fillStyle = 'rgb(140, 114, 82)';
+    ctx.fillRect(b.x0, b.y0, bw, bh);
+    fillPattern(ctx, worldPattern(ctx, tex.soilFar), 1, b.x0, b.y0, bw, bh);
+    // pebbles only once they are big enough to read as pebbles
+    fillPattern(ctx, worldPattern(ctx, tex.soil), smooth(14, 60, cam.scale), b.x0, b.y0, bw, bh);
+    ctx.save();
+    ctx.beginPath();
+    ground.forEach((p, i) => (i ? ctx.lineTo(p.x, p.y) : ctx.moveTo(p.x, p.y)));
+    ctx.closePath();
+    ctx.clip();
+  }
 
   // surrounding rough turf
   ctx.fillStyle = OUTER;
   ctx.fillRect(b.x0, b.y0, bw, bh);
-  fillPattern(ctx, worldPattern(ctx, tex.rough), 0.7 * (1 - 0.75 * near), b.x0, b.y0, bw, bh);
-  fillPattern(ctx, worldPattern(ctx, tex.macro), 0.8, b.x0, b.y0, bw, bh);
+  fillPattern(ctx, worldPattern(ctx, tex.rough), 0.7 * (1 - 0.6 * mid) * (1 - 0.75 * near), b.x0, b.y0, bw, bh);
+  fillPattern(ctx, worldPattern(ctx, tex.macro), 0.8 * (1 - 0.4 * mid), b.x0, b.y0, bw, bh);
 
   const f = scene.field;
   if (f) {
@@ -201,10 +221,27 @@ function drawTurf(ctx: CanvasRenderingContext2D, cam: Camera, vp: Viewport, scen
   }
 
   // detail layers fade in with zoom (texel ≈ pixel)
-  fillPattern(ctx, worldPattern(ctx, tex.clumps), (0.25 + 0.75 * smooth(8, 40, cam.scale)) * (1 - 0.7 * near), b.x0, b.y0, bw, bh);
+  fillPattern(ctx, worldPattern(ctx, tex.clumps), (0.25 + 0.75 * smooth(8, 40, cam.scale)) * (1 - 0.6 * mid) * (1 - 0.7 * near), b.x0, b.y0, bw, bh);
+  fillPattern(ctx, worldPattern(ctx, tex.sward), 0.9 * mid * (1 - 0.8 * near), b.x0, b.y0, bw, bh);
   fillPattern(ctx, worldPattern(ctx, tex.tufts), near, b.x0, b.y0, bw, bh);
   fillPattern(ctx, worldPattern(ctx, tex.turf), 0.95 * near * (1 - 0.5 * smooth(220, 420, cam.scale)), b.x0, b.y0, bw, bh);
   fillPattern(ctx, worldPattern(ctx, tex.blades), 0.85 * smooth(160, 420, cam.scale), b.x0, b.y0, bw, bh);
+
+  if (ground) {
+    ctx.restore();
+    // the grass edge: a soft shadow of the overhanging blades on the soil, and a lighter rim
+    const px = 1 / cam.scale;
+    ctx.beginPath();
+    ground.forEach((p, i) => (i ? ctx.lineTo(p.x, p.y) : ctx.moveTo(p.x, p.y)));
+    ctx.closePath();
+    ctx.lineJoin = 'round';
+    ctx.strokeStyle = 'rgba(40, 30, 15, 0.28)';
+    ctx.lineWidth = Math.max(0.12, 3 * px);
+    ctx.stroke();
+    ctx.strokeStyle = 'rgba(110, 150, 60, 0.45)';
+    ctx.lineWidth = Math.max(0.04, 1.2 * px);
+    ctx.stroke();
+  }
 }
 
 function wearSpots(f: FieldDef): { u: number; v: number; a: number; b: number }[] {
@@ -832,6 +869,15 @@ function drawScan(ctx: CanvasRenderingContext2D, cam: Camera, scan: NonNullable<
     }
   }
   ctx.restore();
+}
+
+/** Simulator only: the real grass area (config.sim.site, ground truth) as world corners, for rendering. */
+export function simGround(config: { sim: { site: { x: number; y: number; heading: number; length: number; width: number } } }): Vec2[] {
+  const s = config.sim.site;
+  const c = Math.cos(s.heading), n = Math.sin(s.heading);
+  const p0 = { x: s.x, y: s.y };
+  const p1 = { x: s.x + s.length * c, y: s.y + s.length * n };
+  return [p0, p1, { x: p1.x - s.width * n, y: p1.y + s.width * c }, { x: s.x - s.width * n, y: s.y + s.width * c }];
 }
 
 /** Camera that frames a set of world points (with a margin) inside the viewport. */
