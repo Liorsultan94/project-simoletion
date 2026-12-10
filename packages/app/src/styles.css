@@ -777,3 +777,8 @@ main.screen > :not(.estop-banner) { animation: enter 0.24s ease both; }
 .results-map .mini-map { height: min(56vh, 520px); }
 .prows dd.ok { color: var(--green); }
 .prows dd.warn { color: var(--amber, #d97706); }
+button.fault { font: inherit; color: inherit; text-align: start; cursor: pointer; }
+button.fault:disabled { cursor: default; opacity: 0.6; }
+button.fault.on { border-color: var(--red, #dc2626); background: color-mix(in srgb, var(--red, #dc2626) 8%, var(--surface)); }
+button.fault.on .switch { background: var(--red, #dc2626); border-color: var(--red, #dc2626); }
+button.fault.on .switch::after { inset-inline-start: auto; inset-inline-end: 2px; background: #fff; }

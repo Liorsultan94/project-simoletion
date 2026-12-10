@@ -1,9 +1,11 @@
-import { FAULT_IDS } from '@fm/core';
+import { FAULT_IDS, type FaultId } from '@fm/core';
 import { useApp } from '../store';
 import { t, tk } from '../i18n';
 import { Icon } from '../components/Icon';
 import { Soon } from '../components/Soon';
 
+/** Faults the simulator can inject today. */
+const LIVE_FAULTS = new Set<FaultId>(['rtk_float', 'rtk_lost', 'rtk_jump', 'imu_bias', 'nozzle_clog', 'low_battery', 'obstacle', 'link_drop']);
 const SCALE_STEPS = [0.25, 0.5, 1, 2, 5, 10, 20];
 const SCENARIOS = ['normal', 'straight', 'circle', 'rtkLoss', 'cornerSlip', 'clog', 'battery'] as const;
 
@@ -16,6 +18,8 @@ export function SimScreen() {
   const control = useApp((s) => s.simControl);
   const simT = useApp((s) => s.telemetry?.t ?? 0);
   const quick = useApp((s) => s.quickOrigin);
+  const faults = useApp((s) => s.faultsOn);
+  const toggleFault = useApp((s) => s.toggleFault);
   const canQuick = useApp((s) => s.telemetry?.state === 'IDLE' && s.telemetry.gnss.fix === 2 && !s.telemetry.frame?.set);
   const mm = Math.floor(simT / 60);
   const ss = (simT % 60).toFixed(1).padStart(4, '0');
@@ -49,9 +53,7 @@ export function SimScreen() {
           <button type="button" className="btn ghost" disabled={!connected} onClick={() => control('reset')} data-testid="sim-reset">
             <Icon name="reset" /> {t('sim.reset')}
           </button>
-          <button type="button" className="btn" disabled={!connected || !canQuick} onClick={quick} data-testid="sim-quick-ab">
-            <Icon name="pin" /> {t('sim.quickAB')}
-          </button>
+
           <span className="spacer" />
           <div className="stat" style={{ textAlign: 'end' }}>
             <span className="label">{t('sim.time')}</span>
@@ -95,7 +97,7 @@ export function SimScreen() {
             />
           </label>
         </div>
-        <button type="button" className="btn" disabled style={{ justifySelf: 'start' }}>
+        <button type="button" className="btn" disabled={!connected || !canQuick} onClick={quick} style={{ justifySelf: 'start' }} data-testid="sim-quick-ab">
           <Icon name="pin" /> {t('sim.quickSetup')}
         </button>
       </section>
@@ -103,17 +105,31 @@ export function SimScreen() {
       <div className="grid-2">
         <section className="card">
           <h2>
-            <Icon name="bolt" width={18} height={18} /> {t('sim.faults')} <Soon m="M7" />
+            <Icon name="bolt" width={18} height={18} /> {t('sim.faults')}
           </h2>
           <div className="fault-list">
-            {FAULT_IDS.map((f) => (
-              <div key={f} className="fault">
-                <span className="switch" aria-hidden="true" />
-                {tk(`sim.fault.${f}`)}
-                <code>{f}</code>
-              </div>
-            ))}
+            {FAULT_IDS.map((f) => {
+              const live = LIVE_FAULTS.has(f);
+              const on = faults.includes(f);
+              return (
+                <button
+                  key={f}
+                  type="button"
+                  role="switch"
+                  aria-checked={on}
+                  className={`fault ${on ? 'on' : ''}`}
+                  disabled={!connected || !live}
+                  onClick={() => toggleFault(f)}
+                  data-testid={`fault-${f}`}
+                >
+                  <span className="switch" aria-hidden="true" />
+                  {tk(`sim.fault.${f}`)}
+                  {live ? <code>{f}</code> : <Soon m="M8" />}
+                </button>
+              );
+            })}
           </div>
+          <p className="hint" style={{ marginTop: 8 }}>{t('sim.faults.hint')}</p>
         </section>
         <section className="card">
           <h2>

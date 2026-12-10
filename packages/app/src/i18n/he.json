@@ -520,5 +520,15 @@
   "insp.ekf.heading": "כיוון התחלתי",
   "insp.ekf.headingOk": "אותחל",
   "insp.ekf.headingWait": "ממתין ל-2 מ׳ נסיעה ישרה",
-  "insp.ekf.truthErr": "שגיאה מול האמת (סימולציה)"
+  "insp.ekf.truthErr": "שגיאה מול האמת (סימולציה)",
+  "sim.faults.hint": "תקלה פעילה משפיעה על הרובוט המדומה; התגובה לפי טבלת הבטיחות (פרק 12).",
+  "event.fault.rtk_lost": "איבוד RTK — הריסוס נסגר והרובוט עצר",
+  "event.fault.geofence": "הרובוט מחוץ לגדר הווירטואלית — עצירה",
+  "event.fault.watchdog": "אין קשר עם האפליקציה — הרובוט עצר",
+  "event.fault.cross_track": "סטייה של יותר מ-15 ס״מ מהקו — עצירה",
+  "event.fault.battery": "הסוללה כמעט ריקה (10%) — עצירה",
+  "event.warn.battery_low": "סוללה חלשה (20%)",
+  "event.resume.blocked": "אי אפשר להמשיך: התקלה עדיין קיימת",
+  "event.sim.fault.on": "תקלה הוזרקה",
+  "event.sim.fault.off": "תקלה בוטלה"
 }

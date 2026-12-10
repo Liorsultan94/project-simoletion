@@ -43,7 +43,7 @@ export function useMission(): MissionView {
   let action: ActionKind;
   if (estop) action = 'reset';
   else if (state === 'MARKING') action = 'pause';
-  else if (state === 'PAUSED') action = 'resume';
+  else if (state === 'PAUSED' || state === 'FAULT') action = 'resume';
   else if (current === 'field' || current === 'dims') action = 'goField';
   else if (current === 'origin') action = 'goOrigin';
   else if (current === 'plan') action = 'plan';

@@ -3,7 +3,7 @@ import {
   mulberry32, planMission, PoseEKF, worldToField, wrapAngle,
   type FieldDef, type MissionPlan,
   type Command, type Config, type EventMsg, type FieldFrame, type GnssFix, type Pose, type Rng,
-  type PaintTiles, type PlanMsg, type RobotState, type Telemetry, type Vec2,
+  type FaultId, type PaintTiles, type PlanMsg, type RobotState, type Telemetry, type Vec2,
 } from '@fm/core';
 import { batteryPower, ocvFromSoc, socRate } from './battery.js';
 import {
@@ -292,6 +292,15 @@ export class Simulator {
         }
         return;
       case 'mission.resume':
+        if (this.state === 'FAULT' && this.exec) {
+          if (!this.faultCleared()) return this.emit('warn', 'resume.blocked', 'The fault is still there');
+          this.faultCode = null;
+          this.exec.restartItem();
+          this.paint.pumpOn = true; // an RTK cut-off stopped the pump too
+          this.state = 'READY';
+          this.emit('info', 'mission.resumed', 'Resumed');
+          return;
+        }
         if (this.state === 'PAUSED' && this.exec) {
           this.exec.restartItem();
           this.state = 'READY';
@@ -299,8 +308,9 @@ export class Simulator {
         }
         return;
       case 'mission.abort':
-        if (['PLANNED', 'READY', 'MARKING', 'PAUSED', 'DONE'].includes(this.state)) {
+        if (['PLANNED', 'READY', 'MARKING', 'PAUSED', 'DONE', 'FAULT'].includes(this.state)) {
           this.state = 'IDLE';
+          this.faultCode = null;
           this.exec = null;
           this.paint.setValve(false, this.t);
           this.paint.pumpOn = false;
@@ -314,14 +324,104 @@ export class Simulator {
           this.emit('warn', 'config.rejected', 'Config patch rejected');
         }
         return;
+      case 'sim.fault':
+        if (cmd.on) {
+          this.injected.add(cmd.fault);
+          if (cmd.fault === 'low_battery') this.soc = Math.min(this.soc, cmd.params?.soc ?? 0.12);
+          if (cmd.fault === 'nozzle_clog') this.paint.kclog = cmd.params?.k ?? 0.5;
+          if (cmd.fault === 'rtk_jump') this.gnssJump = cmd.params?.m ?? 0.5;
+          if (cmd.fault === 'imu_bias') this.gyroBias += cmd.params?.b ?? 0.02;
+        } else {
+          this.injected.delete(cmd.fault);
+          if (cmd.fault === 'nozzle_clog') this.paint.kclog = 1;
+        }
+        this.emit('info', `sim.fault.${cmd.on ? 'on' : 'off'}`, `Fault ${cmd.fault} ${cmd.on ? 'on' : 'off'}`, { fault: cmd.fault });
+        return;
       default:
-        // planner, paint, origin and calibration arrive in later milestones
+        // calibration arrives in a later milestone
         return;
     }
   }
 
+  // ------------------------------------------------------------------ safety (spec ch. 12)
+  /** Injected faults (simulation). */
+  private readonly injected = new Set<FaultId>();
+  private gnssJump = 0;
+  private rtkBadSince: number | null = null;
+  private batteryWarned = false;
+  /** Why the robot is in FAULT (event code), or null. */
+  faultCode: string | null = null;
+
+  private enterFault(code: string, message: string, cutNow = false): void {
+    if (this.state === 'FAULT' || this.state === 'ESTOP') return;
+    this.state = 'FAULT';
+    this.faultCode = code;
+    // the valve shuts; RTK loss shuts it at once, without the solenoid delay
+    if (cutNow) this.paint.cutOff();
+    else this.paint.setValve(false, this.t);
+    this.emit('fault', code, message);
+  }
+
+  /** Is the condition behind the current fault gone (so RESUME may go on)? */
+  private faultCleared(): boolean {
+    switch (this.faultCode) {
+      case 'fault.rtk_lost':
+        return this.rtkOk();
+      case 'fault.geofence':
+        return this.insideFence();
+      case 'fault.battery':
+        return this.voltMeas >= 24.0;
+      default:
+        return true;
+    }
+  }
+
+  private rtkOk(): boolean {
+    return this.gnss.fix === 2 && this.config.gnss.sigmaFixed <= this.config.safety.hAccMaxM;
+  }
+
+  /** Nozzle and footprint corners inside the field plus the margin (EKF pose). */
+  private insideFence(): boolean {
+    if (!this.field || !this.originSet) return true;
+    const c = this.config;
+    const m = c.safety.geofenceMarginM;
+    const p = this.localize();
+    const L = c.robot.footprint.length / 2;
+    const W = c.robot.footprint.width / 2;
+    const pts = [c.robot.nozzleOffset, { x: L, y: W }, { x: L, y: -W }, { x: -L, y: W }, { x: -L, y: -W }];
+    return pts.every((b) => {
+      const f = worldToField(this.frame, bodyToWorld(p, b));
+      return f.x >= -m && f.x <= this.field!.length + m && f.y >= -m && f.y <= this.field!.width + m;
+    });
+  }
+
+  /** Checks at the control rate (spec ch. 12, fault table). */
+  private safetyStep(): void {
+    const active = this.state === 'MARKING' || this.state === 'READY';
+    // RTK lost: not FIXED (or hAcc too big) for longer than rtkLossS
+    if (this.rtkOk()) this.rtkBadSince = null;
+    else this.rtkBadSince ??= this.t;
+    if (active && this.rtkBadSince !== null && this.t - this.rtkBadSince > this.config.safety.rtkLossS) {
+      this.enterFault('fault.rtk_lost', 'RTK lost — spray cut, robot stopped', true);
+    }
+    if (active && !this.insideFence()) this.enterFault('fault.geofence', 'Outside the virtual fence — stopped');
+    if (this.state === 'MARKING' && this.exec && Math.abs(this.exec.crossTrack) > 0.15) {
+      this.enterFault('fault.cross_track', 'Off the line by more than 15 cm');
+    }
+    // battery: warning below 25.6 V (~20%), fault below 24.0 V (~10%)
+    if (this.voltMeas < 25.6 && !this.batteryWarned) {
+      this.batteryWarned = true;
+      this.emit('warn', 'warn.battery_low', 'Battery low (~20%)');
+    }
+    if (this.voltMeas < 24.0 && (active || this.state === 'PAUSED')) this.enterFault('fault.battery', 'Battery empty (~10%) — stopped');
+  }
+
   /** The link watchdog (spec ch. 12) expired: in manual driving the robot stops. */
   watchdogTrip(): void {
+    if (this.state === 'MARKING' || this.state === 'READY') {
+      this.enterFault('fault.watchdog', 'No heartbeat from the app — stopped');
+      return;
+    }
     if (this.watchdogTripped) return;
     const moving = this.teleop.v !== 0 || this.teleop.omega !== 0 || Math.abs(this.shaped.v) > 1e-3 || Math.abs(this.shaped.omega) > 1e-3;
     this.teleop = { v: 0, omega: 0 };
@@ -448,6 +548,7 @@ export class Simulator {
   /** Robot software at the control rate: shape the joystick command and send wheel targets. */
   private controlStep(dtc: number): void {
     const c = this.config;
+    this.safetyStep();
     // the robot's own tank level: flow model over the valve-open time (decision 19)
     if (this.paint.valveCmd) this.tankEst = Math.max(0, this.tankEst - nozzleFlow(c, this.pressureMeas) * dtc * 1000);
     if (this.state === 'MARKING' && this.tankEst < 0.1) {
@@ -491,7 +592,7 @@ export class Simulator {
       }
       return;
     }
-    if (this.state === 'PAUSED' || this.state === 'READY' || this.state === 'PLANNED' || this.state === 'DONE') {
+    if (this.state === 'PAUSED' || this.state === 'READY' || this.state === 'PLANNED' || this.state === 'DONE' || this.state === 'FAULT') {
       this.paint.setValve(false, this.t);
     }
     const target = this.state === 'IDLE' ? this.teleop : { v: 0, omega: 0 };
@@ -579,7 +680,9 @@ export class Simulator {
   /** GNSS fix (10 Hz) and the battery voltage sensor. */
   private sensorStep(): void {
     const c = this.config;
-    const fix: GnssFix = this.t >= c.sim.rtkFixAfterS ? 2 : this.t >= FLOAT_AFTER_S ? 1 : 0;
+    let fix: GnssFix = this.t >= c.sim.rtkFixAfterS ? 2 : this.t >= FLOAT_AFTER_S ? 1 : 0;
+    if (this.injected.has('rtk_lost')) fix = 0;
+    else if (this.injected.has('rtk_float') && fix === 2) fix = 1;
     if (fix !== this.gnss.fix) {
       if (fix === 2) this.emit('info', 'rtk.fixed', 'RTK FIXED');
       else if (fix === 1) this.emit('info', 'rtk.float', 'RTK FLOAT');
@@ -591,7 +694,8 @@ export class Simulator {
     const nv = this.rng.normal();
     this.gnss = fix === 0
       ? { fix, x: 0, y: 0, numSV: 4 }
-      : { fix, x: ant.x + nx * sigma, y: ant.y + ny * sigma, numSV: fix === 2 ? 19 : 12 };
+      : { fix, x: ant.x + nx * sigma + this.gnssJump, y: ant.y + ny * sigma, numSV: fix === 2 ? 19 : 12 };
+    this.gnssJump = 0; // a jump is one bad fix
     if (fix > 0) this.gnssQueue.push({ due: this.t + c.gnss.latencyS, tMeas: this.t, x: this.gnss.x, y: this.gnss.y, hAcc: sigma });
     this.voltMeas = ocvFromSoc(c, this.soc) + nv * VOLT_NOISE;
     this.pressureMeas = Math.max(0, this.paint.pressureBar + this.rng.normal() * PRESSURE_NOISE);

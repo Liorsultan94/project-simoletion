@@ -1,7 +1,7 @@
 import { create } from 'zustand';
 import {
   applyConfigPatch, buildCustomField, buildField, checkParams, FIELD_DEFAULTS, GRASS_TEMPLATES, parseConfig, type Command, type Config, type DeepPartial,
-  type EventMsg, type FieldFrame, type FieldTemplateId, type GrassTemplateId, type MissionPlan, type Pose, type Telemetry,
+  type EventMsg, type FieldFrame, type FieldTemplateId, type FaultId, type GrassTemplateId, type MissionPlan, type Pose, type Telemetry,
 } from '@fm/core';
 import defaultConfigJson from '../../../../config/default.json';
 import { deepMergeLoose } from './merge';
@@ -75,6 +75,9 @@ interface AppState {
   /** Start the in-browser simulator (spec ch. 2) and stream its telemetry into the store. */
   connectSim(): void;
   disconnect(): void;
+  /** Faults injected into the simulator (Sim panel). */
+  faultsOn: FaultId[];
+  toggleFault(f: FaultId): void;
   /** Results of the last finished mission (simulation, spec ch. 17). */
   results: MissionResults | null;
   /** The robot's mission plan (spec ch. 10), as last sent by the robot. */
@@ -202,7 +205,11 @@ export const useApp = create<AppState>((set, get) => ({
   },
 
   transport: new NullTransport(),
-  send: (cmd) => get().transport.send(cmd),
+  send: (cmd) => {
+    // a simulated link drop: nothing but simulator control gets through
+    if (get().faultsOn.includes('link_drop') && !cmd.type.startsWith('sim.')) return;
+    get().transport.send(cmd);
+  },
   telemetry: null,
   events: [],
   trail: [],
@@ -243,7 +250,7 @@ export const useApp = create<AppState>((set, get) => ({
         }
       }),
     ];
-    const hb = setInterval(() => tr.send({ type: 'heartbeat' }), 200);
+    const hb = setInterval(() => get().send({ type: 'heartbeat' }), 200);
     unlink = () => {
       clearInterval(hb);
       offs.forEach((f) => f());
@@ -258,6 +265,19 @@ export const useApp = create<AppState>((set, get) => ({
   },
   plan: null,
   results: null,
+  faultsOn: [],
+  toggleFault: (f) => {
+    const on = !get().faultsOn.includes(f);
+    set((s) => ({ faultsOn: on ? [...s.faultsOn, f] : s.faultsOn.filter((x) => x !== f) }));
+    if (f === 'obstacle') {
+      // the bumper is an E-STOP input; it latches, so the switch springs back
+      if (on) get().estop();
+      set((s) => ({ faultsOn: s.faultsOn.filter((x) => x !== 'obstacle') }));
+      return;
+    }
+    if (f === 'link_drop') return; // handled here: the app stops talking (watchdog)
+    get().transport.send({ type: 'sim.fault', fault: f, on, ...(f === 'imu_bias' ? { params: { b: 0.02 } } : {}) });
+  },
   syncField: () => {
     const s = get();
     if (s.transport.kind === 'none') return;
@@ -295,7 +315,7 @@ export const useApp = create<AppState>((set, get) => ({
     if (action === 'play') set({ simPlaying: true });
     if (action === 'pause' || action === 'step') set({ simPlaying: false });
     if (action === 'reset') {
-      set({ trail: [], events: [], estopLatched: false, plan: null });
+      set({ trail: [], events: [], estopLatched: false, plan: null, faultsOn: [], results: null });
       get().syncField(); // a new run starts with no field
     }
   },
