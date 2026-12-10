@@ -47,7 +47,7 @@ export function StatusBar() {
           <span className="dot" />
           {t('status.rtk')}
           <b className="num">{fix === undefined ? t('common.none') : tk(`status.fix.${fix}`)}</b>
-          {tel && <span className="num">{fmt(tel.gnss.hAcc * 100)}cm</span>}
+          {tel && tel.gnss.fix !== 0 && tel.gnss.hAcc < 10 && <span className="num">{fmt(tel.gnss.hAcc * 100)}cm</span>}
         </span>
 
         {state && (

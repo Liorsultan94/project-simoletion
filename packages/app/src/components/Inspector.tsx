@@ -74,7 +74,7 @@ export function Inspector() {
   const faults = events.filter((e) => e.level === 'fault');
 
   const rows: [string, string][] = [
-    [t('status.rtk'), tel ? `${tk(`status.fix.${tel.gnss.fix}`)} · σ ${(tel.gnss.hAcc * 100).toFixed(1)} cm` : none()],
+    [t('status.rtk'), tel ? (tel.gnss.fix === 0 || tel.gnss.hAcc >= 10 ? tk(`status.fix.${tel.gnss.fix}`) : `${tk(`status.fix.${tel.gnss.fix}`)} · σ ${(tel.gnss.hAcc * 100).toFixed(1)} cm`) : none()],
     [t('insp.speed'), tel ? `${tel.vel.v.toFixed(2)} m/s` : none()],
     [t('insp.heading'), tel ? `${deg(tel.pose.theta).toFixed(1)}°` : none()],
     [t('insp.flow'), tel ? `${tel.paint.flowLmin.toFixed(2)} L/min` : none()],
