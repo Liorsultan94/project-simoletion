@@ -10,6 +10,7 @@ export const LAYERS: { key: LayerKey; color: string }[] = [
   { key: 'furniture', color: '#c8d1de' },
   { key: 'robot', color: '#f07c1e' },
   { key: 'path', color: '#f59e0b' },
+  { key: 'paint', color: '#f8fafc' },
   { key: 'truth', color: '#c9b8ff' },
   { key: 'grass', color: '#3f8f3a' },
 ];

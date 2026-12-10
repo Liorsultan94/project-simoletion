@@ -65,6 +65,7 @@ export class SimRunner {
         } else if (cmd.action === 'reset') {
           this.sim = this.makeSim();
           this.acc = 0;
+          this.out(this.sim.paintTiles(true)!);
         }
         this.flush(true);
         return;
@@ -116,6 +117,8 @@ export class SimRunner {
     if (withTelemetry) {
       this.lastTelWall = this.opts.now();
       this.out(this.sim.telemetry());
+      const tiles = this.sim.paintTiles();
+      if (tiles) this.out(tiles);
     }
   }
 

@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { applyConfigPatch, parseConfig, type Config, type DeepPartial, type RobotMessage } from '@fm/core';
 import raw from '../../../config/default.json';
 import {
-  batteryPower, ocvFromSoc, rk4Pose, robotMass, rollingForcePerWheel, rpm, SimRunner, Simulator, stepWheel,
+  batteryPower, lineWidth, nozzleFlow, ocvFromSoc, PaintHardware, paintSpeed, PaintRaster, rk4Pose, robotMass, rollingForcePerWheel, rpm, SimRunner, Simulator, stepWheel,
   twistFromWheels, wheelAccelMax, wheelsFromTwist, wheelSpeedMax,
 } from './index.js';
 
@@ -243,5 +243,106 @@ describe('runner (wall clock)', () => {
     expect(r.sim.t).toBeCloseTo(t0 + 0.1, 6);
     send({ type: 'sim.control', action: 'reset' });
     expect(r.sim.t).toBe(0);
+  });
+});
+
+describe('paint (spec ch. 6, M4)', () => {
+  it('h = 4.8 cm and an 80° fan give an 8 cm line; v_paint ≈ 0.53 m/s', () => {
+    expect(lineWidth(base)).toBeCloseTo(0.08, 2); // 8.06 cm, "8 cm" in the spec
+    expect(paintSpeed(base)).toBeGreaterThan(0.51); // 0.523 with w = 8.06 cm; "≈ 0.53" in the spec
+    expect(paintSpeed(base)).toBeLessThan(0.54);
+    expect(nozzleFlow(base, 2.76) * 60_000).toBeCloseTo(0.379, 6);
+    expect(nozzleFlow(base, 2.76, 0.5)).toBeCloseTo(nozzleFlow(base, 2.76) / 2, 12);
+  });
+
+  it('pump pressure rises as a first-order system (τP) and the valve obeys its delays', () => {
+    let t = 0;
+    const hw = new PaintHardware(() => base);
+    hw.pumpOn = true;
+    const dt = 0.005;
+    for (let i = 0; i < Math.round(0.3 / dt); i++) hw.step((t += dt), dt);
+    expect(hw.pressureBar).toBeCloseTo(2.76 * (1 - Math.exp(-1)), 3);
+    hw.setValve(true, t);
+    hw.step((t += 0.04), 0.04);
+    expect(hw.valveOpen).toBe(false);
+    hw.step((t += 0.02), 0.02);
+    expect(hw.valveOpen).toBe(true);
+    expect(hw.flow).toBeGreaterThan(0);
+  });
+
+  it('raster: an even flat-fan band, w = 8 cm, centre thickness ≈ t/0.9 at v_paint', () => {
+    const r = new PaintRaster(0.01);
+    const v = paintSpeed(base);
+    const q = nozzleFlow(base, 2.76);
+    const dt = 0.005;
+    for (let k = 0; k < 400; k++) {
+      const u0 = 1 + k * v * dt;
+      r.stamp({ x: u0, y: 1 }, { x: u0 + v * dt, y: 1 }, 0.08, q * dt, 0);
+    }
+    // across the line at u = 1.5 m
+    let painted = 0;
+    for (let j = 0; j < 30; j++) if (r.at(1.505, 0.85 + j * 0.01) > 0.01) painted++;
+    expect(painted).toBeGreaterThanOrEqual(7);
+    expect(painted).toBeLessThanOrEqual(9);
+    const centre = r.at(1.505, 1.005);
+    expect(centre).toBeCloseTo(0.15 / 0.9, 1);
+  });
+
+  it('M4 acceptance: paint on the grid = paint that left the tank (± 0.5%) while driving and spraying', () => {
+    const sim = booted(base);
+    sim.handle({ type: 'paint.spray', on: true });
+    hold(sim, 0.5, 0.15, 25);
+    sim.handle({ type: 'paint.spray', on: false });
+    sim.runFor(1);
+    const emitted = sim.paint.emittedM3;
+    expect(emitted).toBeGreaterThan(1e-4);
+    const onGrid = sim.raster.volumeM3() + sim.raster.lostM3;
+    expect(Math.abs(onGrid - emitted) / emitted).toBeLessThan(0.005);
+    expect(sim.tankL).toBeCloseTo(base.paint.initialL - emitted * 1000, 9);
+    const tel = sim.telemetry();
+    expect(Math.abs(tel.paint.tankL - sim.tankL)).toBeLessThan(0.05);
+  });
+
+  it('the valve stays shut while the robot stands still, and E-STOP cuts pump and valve', () => {
+    const sim = booted(base);
+    sim.handle({ type: 'paint.spray', on: true });
+    sim.runFor(2);
+    expect(sim.telemetry().paint.pumpOn).toBe(true);
+    expect(sim.paint.emittedM3).toBe(0);
+    hold(sim, 0.4, 0, 2);
+    expect(sim.paint.emittedM3).toBeGreaterThan(0);
+    sim.handle({ type: 'estop' });
+    expect(sim.paint.pumpOn).toBe(false);
+    expect(sim.paint.valveOpen).toBe(false);
+  });
+
+  it('flush sprays standing still for the given seconds', () => {
+    const sim = booted(base);
+    sim.handle({ type: 'paint.flush', seconds: 2 });
+    sim.runFor(3);
+    const q = nozzleFlow(base, 2.76);
+    expect(sim.paint.emittedM3).toBeGreaterThan(q * 1.2);
+    expect(sim.paint.emittedM3).toBeLessThan(q * 2.05);
+    expect(sim.raster.at(sim.truth.x, sim.truth.y)).toBeGreaterThan(1);
+  });
+
+  it('an empty tank raises fault.tank_empty and stops spraying', () => {
+    const sim = booted(cfg({ paint: { initialL: 0.12 } }));
+    sim.handle({ type: 'paint.spray', on: true });
+    hold(sim, 0.5, 0, 12);
+    expect(sim.drainEvents().some((e) => e.code === 'fault.tank_empty')).toBe(true);
+    const e1 = sim.paint.emittedM3;
+    hold(sim, 0.5, 0, 2);
+    expect(sim.paint.emittedM3).toBeCloseTo(e1, 9);
+  });
+
+  it('dirty tiles are sent once and a reset message clears the receiver', () => {
+    const sim = booted(base);
+    sim.handle({ type: 'paint.flush', seconds: 0.5 });
+    sim.runFor(1);
+    const m = sim.paintTiles();
+    expect(m?.tiles.length).toBeGreaterThan(0);
+    expect(sim.paintTiles()).toBeNull();
+    expect(sim.paintTiles(true)?.reset).toBe(true);
   });
 });

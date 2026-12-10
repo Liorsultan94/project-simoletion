@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { fitCamera, renderScene, type Viewport } from '../canvas/scene2d';
 import type { Camera } from '../canvas/camera';
 import { useApp } from '../store';
+import { paintLayer } from '../canvas/paintLayer';
 import { useCurrentField } from '../store/field';
 import { t } from '../i18n';
 
@@ -16,6 +17,7 @@ export function LiveMiniMap() {
   const tel = useApp((s) => s.telemetry);
   const parked = useApp((s) => s.parkedPose);
   const trail = useApp((s) => s.trail);
+  const paintVersion = useApp((s) => s.paintVersion);
   const frame = useApp((s) => s.fieldFrame);
   const field = useCurrentField();
   const pose = tel ? { x: tel.pose.x, y: tel.pose.y, theta: tel.pose.theta } : parked;
@@ -56,6 +58,7 @@ export function LiveMiniMap() {
         robot: pose,
         truth: null,
         trail,
+        paint: paintLayer,
         look: {
           geo: {
             trackWidth: config.robot.trackWidth,
@@ -67,11 +70,11 @@ export function LiveMiniMap() {
           state: tel?.state ?? null,
           tank: tel ? tel.paint.tankL / config.paint.tankVolumeL : 1,
         },
-        layers: { grass: true, preview: true, plan: false, furniture: true, robot: true, truth: false, path: true },
+        layers: { grass: true, preview: true, plan: false, furniture: true, robot: true, truth: false, path: true, paint: true },
       },
       { lighting: false },
     );
-  }, [mode, field, frame, pose.x, pose.y, pose.theta, trail, tel?.state, size, config]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [mode, field, frame, pose.x, pose.y, pose.theta, trail, paintVersion, tel?.state, size, config]); // eslint-disable-line react-hooks/exhaustive-deps
 
   return (
     <div className="mini-map">

@@ -2,6 +2,7 @@ import type { FieldDef, FieldFrame, Furniture, Pose, Primitive, Vec2 } from '@fm
 import { applyWorldTransform, screenToWorld, type Camera } from './camera';
 import { getTextures, worldPattern } from './textures';
 import { drawRobot, type RobotLook } from './robot2d';
+import type { PaintLayer } from './paintLayer';
 
 export interface Viewport {
   w: number;
@@ -18,6 +19,8 @@ export interface Layers {
   truth: boolean;
   /** Path the robot drove since the last reset. */
   path?: boolean;
+  /** Paint actually sprayed (simulation raster). */
+  paint?: boolean;
 }
 
 export interface Scene {
@@ -27,6 +30,8 @@ export interface Scene {
   frame: FieldFrame;
   robot: Pose | null;
   truth?: Pose | null;
+  /** Sprayed paint (field frame tiles). */
+  paint?: PaintLayer | null;
   /** Estimated nozzle path, world metres. */
   trail?: ReadonlyArray<Vec2> | null;
   look: RobotLook;
@@ -519,9 +524,21 @@ export function renderScene(ctx: CanvasRenderingContext2D, cam: Camera, vp: View
     if (scene.highlight?.size) drawHighlight(ctx, cam, scene);
   }
   if (scene.layers.path && scene.trail && scene.trail.length > 1) drawTrail(ctx, cam, scene.trail);
+  if (scene.layers.paint && scene.paint && scene.paint.tiles.size) drawPaint(ctx, scene.frame, scene.paint);
   if (scene.layers.grass && opts.lighting !== false) drawLight(ctx, vp);
   if (scene.layers.truth && scene.truth) drawRobot(ctx, cam, vp, scene.truth, scene.look, { ghost: true });
   if (scene.layers.robot && scene.robot) drawRobot(ctx, cam, vp, scene.robot, scene.look);
+}
+
+/** Sprayed paint tiles, placed in the field frame (A, α). */
+function drawPaint(ctx: CanvasRenderingContext2D, frame: FieldFrame, layer: PaintLayer): void {
+  const size = layer.tile * layer.cell;
+  ctx.save();
+  ctx.translate(frame.A.x, frame.A.y);
+  ctx.rotate(frame.alpha);
+  ctx.imageSmoothingEnabled = true;
+  for (const t of layer.tiles.values()) ctx.drawImage(t.canvas, t.tx * size, t.ty * size, size, size);
+  ctx.restore();
 }
 
 /** The driven path: a soft dark under-stroke and an orange line, constant width on screen. */
@@ -533,11 +550,9 @@ function drawTrail(ctx: CanvasRenderingContext2D, cam: Camera, pts: ReadonlyArra
   ctx.beginPath();
   ctx.moveTo(pts[0]!.x, pts[0]!.y);
   for (let i = 1; i < pts.length; i++) ctx.lineTo(pts[i]!.x, pts[i]!.y);
-  ctx.strokeStyle = 'rgba(16, 24, 40, 0.35)';
-  ctx.lineWidth = 5 * px;
-  ctx.stroke();
-  ctx.strokeStyle = '#f59e0b';
-  ctx.lineWidth = 2.5 * px;
+  ctx.setLineDash([6 * px, 5 * px]);
+  ctx.strokeStyle = 'rgba(245, 158, 11, 0.95)';
+  ctx.lineWidth = 2 * px;
   ctx.stroke();
   ctx.restore();
 }

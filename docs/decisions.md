@@ -23,3 +23,6 @@ or silent. Config keys added beyond appendix C are marked **(new key)**.
 | – | Paint raster extent | Field + `paint.rasterMarginM` **(new key, 2 m)** on every side (44×24 m for futsal, as in ch. 6.3). |
 | 15 | Link at start-up | The app starts linked to the in-browser simulator (SimTransport); `fm.link = none` in localStorage keeps it offline. If the browser refuses the Web Worker, the same SimRunner runs on the main thread. |
 | 16 | Position before the EKF (M3–M5) | Telemetry `pose` is wheel odometry (encoders, nominal R and b) until the EKF arrives in M6; `truth` is sent separately for the map's ghost layer. |
+| 17 | Manual spraying (M4) | New command `paint.spray {on}` (IDLE only): turns the pump on and arms the spray; the valve opens only while \|v\| ≥ 0.05 m/s and P ≥ 0.8·Pset, so standing still never makes a puddle. `paint.flush {seconds}` counts its time from when the pressure is up. E-STOP cuts pump and valve without the solenoid delay. |
+| 18 | Paint raster storage | The 1 cm raster is stored sparsely as 64×64 tiles that exist only where paint landed, so every field size fits in memory; the app draws one small canvas per tile. |
+| 19 | Tank level shown | Telemetry `tankL` is the robot's estimate (flow model integrated over the valve-open time), not the truth level; they differ when the nozzle clogs. |

@@ -1,7 +1,7 @@
 import {
   applyConfigPatch, bodyToWorld, enuToLatLon, mulberry32, worldToField,
   type Command, type Config, type EventMsg, type FieldFrame, type GnssFix, type Pose, type Rng,
-  type RobotState, type Telemetry,
+  type PaintTiles, type RobotState, type Telemetry, type Vec2,
 } from '@fm/core';
 import { batteryPower, ocvFromSoc, socRate } from './battery.js';
 import {
@@ -9,6 +9,8 @@ import {
   wheelSpeedMax,
 } from './drive.js';
 import { odometryStep, rk4Pose } from './kinematics.js';
+import { lineWidth, nozzleFlow, PaintHardware } from './paint.js';
+import { PaintRaster, TILE } from './raster.js';
 
 export interface SimInit {
   config: Config;
@@ -31,6 +33,8 @@ const BOOT_S = 0.5;
 const FLOAT_AFTER_S = 1;
 /** Voltage sensor noise (spec ch. 7) [V]. */
 const VOLT_NOISE = 0.05;
+/** Pressure sensor noise (spec ch. 7) [bar]. */
+const PRESSURE_NOISE = 0.02;
 
 /**
  * The virtual robot: truth physics at config.sim.physicsHz (RK4, spec ch. 2 and 5) plus the
@@ -58,8 +62,10 @@ export class Simulator {
   private wheelAngle: PerWheel = { L: 0, R: 0 };
   private prevTwist = { v: 0, omega: 0 };
   soc = 1;
-  tankL: number;
   private powerW = 0;
+  readonly paint: PaintHardware;
+  readonly raster: PaintRaster;
+  private prevNozzleF: Vec2;
 
   // ---- robot software ----
   state: RobotState = 'BOOT';
@@ -72,8 +78,22 @@ export class Simulator {
   private gnss: { fix: GnssFix; x: number; y: number; numSV: number } = { fix: 0, x: 0, y: 0, numSV: 0 };
   private voltMeas: number;
   private torqueWarnT = -Infinity;
+  // paint (robot side)
+  private sprayArmed = false;
+  private flushUntil = -Infinity;
+  /** Flush time still to run once the pressure is up [s]. */
+  private flushPendingS = 0;
+  private pressureMeas = 0;
+  private tankEst: number;
+  private puddleSince: number | null = null;
+  private tankEmptySent = false;
   private watchdogTripped = false;
   private events: EventMsg[] = [];
+
+  /** Paint left in the tank (truth) [L]. */
+  get tankL(): number {
+    return this.paint.tankL;
+  }
 
   constructor(init: SimInit) {
     this.config = init.config;
@@ -86,7 +106,10 @@ export class Simulator {
     this.odom = { ...start };
     this.Rtrue = init.config.robot.wheelRadius * (1 + init.config.sim.calibErrorR);
     this.btrue = init.config.robot.trackWidth * (1 + init.config.sim.calibErrorB);
-    this.tankL = init.config.paint.initialL;
+    this.paint = new PaintHardware(() => this.config);
+    this.raster = new PaintRaster(init.config.paint.rasterCellM);
+    this.tankEst = init.config.paint.initialL;
+    this.prevNozzleF = worldToField(this.frame, bodyToWorld(this.truth, init.config.robot.nozzleOffset));
     this.voltMeas = ocvFromSoc(init.config, this.soc);
   }
 
@@ -109,6 +132,32 @@ export class Simulator {
         this.teleop = { v: 0, omega: 0 };
         this.shaped = { v: 0, omega: 0 };
         this.wheelCmd = { L: 0, R: 0 };
+        this.paint.cutOff();
+        this.sprayArmed = false;
+        this.flushUntil = -Infinity;
+        this.flushPendingS = 0;
+        return;
+      case 'paint.prime':
+        if (this.state !== 'IDLE') return;
+        this.paint.pumpOn = cmd.on;
+        if (!cmd.on) {
+          this.sprayArmed = false;
+          this.flushUntil = -Infinity;
+          this.flushPendingS = 0;
+        }
+        return;
+      case 'paint.spray':
+        if (this.state !== 'IDLE') return;
+        this.sprayArmed = cmd.on;
+        if (cmd.on) {
+          this.paint.pumpOn = true;
+          this.tankEmptySent = false;
+        }
+        return;
+      case 'paint.flush':
+        if (this.state !== 'IDLE' || !(cmd.seconds > 0)) return;
+        this.paint.pumpOn = true;
+        this.flushPendingS = Math.min(30, cmd.seconds);
         return;
       case 'reset':
         if (this.state === 'ESTOP' || this.state === 'FAULT' || this.state === 'DONE') {
@@ -207,6 +256,12 @@ export class Simulator {
     this.truth = rk4Pose(this.truth, this.prevTwist.v, this.prevTwist.omega, tw.v, tw.omega, dt);
     this.prevTwist = tw;
 
+    // paint: flow through the nozzle, laid on the grid along the nozzle's true path
+    const vol = this.paint.step(this.t, dt);
+    const nozzleF = worldToField(this.frame, bodyToWorld(this.truth, c.robot.nozzleOffset));
+    if (vol > 0) this.raster.stamp(this.prevNozzleF, nozzleF, lineWidth(c), vol, this.truth.theta - this.frame.alpha);
+    this.prevNozzleF = nozzleF;
+
     // battery (spec ch. 13)
     const froll = rollingForcePerWheel(c, mass);
     this.powerW = batteryPower(
@@ -217,7 +272,7 @@ export class Simulator {
       ],
       mass,
       froll,
-      false,
+      this.paint.pumpOn,
     );
     this.soc = Math.max(0, this.soc + socRate(c, this.powerW) * dt);
 
@@ -242,6 +297,45 @@ export class Simulator {
     const vMax = wheelSpeedMax(c);
     const k = Math.max(1, Math.abs(w.vL) / vMax, Math.abs(w.vR) / vMax);
     this.wheelCmd = { L: w.vL / k, R: w.vR / k };
+    this.paintControl(dtc);
+  }
+
+  /**
+   * Manual spraying: the valve opens only while the robot moves (|v| ≥ 0.05 m/s), the pressure is
+   * up (≥ 0.8·Pset) and there is paint; flushing opens it standing still. Puddle and empty-tank rules
+   * from ch. 6.2 / 12.
+   */
+  private paintControl(dtc: number): void {
+    const c = this.config;
+    const pressureOk = this.pressureMeas >= 0.8 * c.pump.setPressureBar;
+    if (this.flushPendingS > 0 && pressureOk) {
+      this.flushUntil = this.t + this.flushPendingS;
+      this.flushPendingS = 0;
+    }
+    const flushing = this.t < this.flushUntil;
+    const moving = Math.abs(this.odomVel.v) >= 0.05;
+    if (this.tankEst < 0.1 && !this.tankEmptySent && (this.sprayArmed || flushing)) {
+      this.tankEmptySent = true;
+      this.sprayArmed = false;
+      this.flushUntil = -Infinity;
+      this.flushPendingS = 0;
+      this.emit('fault', 'fault.tank_empty', 'Paint tank empty');
+    }
+    const want =
+      this.state === 'IDLE' &&
+      this.tankEst >= 0.1 &&
+      pressureOk &&
+      ((this.sprayArmed && moving) || this.t < this.flushUntil);
+    // puddle rule: valve open while (almost) standing, except when flushing
+    if (this.paint.valveCmd && !moving && !flushing) {
+      this.puddleSince ??= this.t;
+      if (this.t - this.puddleSince > 0.3) {
+        this.emit('warn', 'warn.puddle', 'Valve open while stopped, closed');
+        this.puddleSince = null;
+      }
+    } else this.puddleSince = null;
+    this.paint.setValve(want, this.t);
+    if (this.paint.valveCmd) this.tankEst = Math.max(0, this.tankEst - nozzleFlow(c, this.pressureMeas) * dtc * 1000);
   }
 
   /** Encoders (cpr counts per wheel turn) → odometry with the nominal R and b. */
@@ -278,6 +372,7 @@ export class Simulator {
       ? { fix, x: 0, y: 0, numSV: 4 }
       : { fix, x: ant.x + nx * sigma, y: ant.y + ny * sigma, numSV: fix === 2 ? 19 : 12 };
     this.voltMeas = ocvFromSoc(c, this.soc) + nv * VOLT_NOISE;
+    this.pressureMeas = Math.max(0, this.paint.pressureBar + this.rng.normal() * PRESSURE_NOISE);
   }
 
   // ------------------------------------------------------------------ output
@@ -294,10 +389,23 @@ export class Simulator {
       pose: { x: nozzle.x, y: nozzle.y, theta: this.odom.theta, u: f.x, v: f.y },
       vel: { ...this.odomVel },
       gnss: { fix: this.gnss.fix, hAcc, numSV: this.gnss.numSV, lat: this.gnss.fix ? ll.lat : 0, lon: this.gnss.fix ? ll.lon : 0 },
-      paint: { pressureBar: 0, valveOpen: false, pumpOn: false, tankL: this.tankL, flowLmin: 0 },
+      paint: {
+        pressureBar: this.pressureMeas,
+        valveOpen: this.paint.valveCmd,
+        pumpOn: this.paint.pumpOn,
+        tankL: this.tankEst,
+        flowLmin: this.paint.valveCmd ? nozzleFlow(c, this.pressureMeas) * 60_000 : 0,
+      },
       battery: { volt: this.voltMeas, soc: this.soc, powerW: this.powerW },
       truth: { ...this.truth },
     };
+  }
+
+  /** Raster tiles changed since the last call, or null. */
+  paintTiles(all = false): PaintTiles | null {
+    const tiles = all ? this.raster.all() : this.raster.takeDirty();
+    if (!all && tiles.length === 0) return null;
+    return { type: 'paint.tiles', t: this.t, cell: this.raster.cell, tile: TILE, reset: all || undefined, tiles };
   }
 
   private emit(level: EventMsg['level'], code: string, message: string): void {

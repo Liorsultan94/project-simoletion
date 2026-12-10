@@ -84,3 +84,22 @@ test('no screen is wider than the phone', async ({ page }) => {
     expect(over, s).toBeLessThanOrEqual(0);
   }
 });
+
+test('M4: spraying while driving lays paint and empties the tank', async ({ page }) => {
+  await expect(page.locator('.mini-read')).toBeVisible();
+  await page.getByTestId('spray-toggle').click();
+  await expect(page.getByTestId('spray-toggle')).toHaveAttribute('aria-pressed', 'true');
+  await expect(page.getByTestId('paint-status')).toHaveText('מוכן לריסוס', { timeout: 5000 });
+  const pad = page.getByTestId('joystick');
+  await pad.scrollIntoViewIfNeeded();
+  const b = (await pad.boundingBox())!;
+  await page.mouse.move(b.x + b.width / 2, b.y + b.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(b.x + b.width / 2, b.y + b.height * 0.17, { steps: 4 });
+  await expect(page.getByTestId('paint-status')).toHaveText('מרסס', { timeout: 5000 });
+  await page.waitForTimeout(2500);
+  await page.mouse.up();
+  await expect(page.locator('.meter').nth(2)).not.toContainText('10.00 L');
+  await page.getByTestId('spray-toggle').click();
+  await expect(page.getByTestId('spray-toggle')).toHaveAttribute('aria-pressed', 'false');
+});

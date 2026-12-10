@@ -755,3 +755,17 @@ main.screen > :not(.estop-banner) { animation: enter 0.24s ease both; }
 @media (max-width: 959px) { .mini-map { height: 200px; } }
 .desktop-only { display: none; }
 @media (min-width: 960px) { .desktop-only { display: block; } }
+
+/* ---------- drive: paint card ---------- */
+.paint-card { display: grid; gap: 14px; }
+.paint-actions { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 10px; align-items: stretch; }
+.paint-small { display: grid; gap: 8px; }
+.paint-small .btn { height: 100%; min-height: 40px; }
+.paint-small .btn.on { background: var(--accent-soft, #e6f4f1); border-color: var(--accent); color: var(--accent); }
+.paint-meters { display: grid; gap: 8px; }
+.meter { display: grid; grid-template-columns: 90px minmax(0, 1fr) 96px; gap: 10px; align-items: center; font-size: 13px; }
+.meter .lbl { color: var(--muted); }
+.meter .bar { height: 8px; border-radius: 99px; background: var(--line); overflow: hidden; }
+.meter .bar i { display: block; height: 100%; background: var(--accent); border-radius: inherit; transition: width 0.2s; }
+.meter b { text-align: end; font-weight: 600; }
+.badge.info { background: #eff8ff; color: #175cd3; border-color: #b2ddff; }

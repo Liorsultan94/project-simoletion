@@ -9,6 +9,7 @@ import type { Transport } from '../transport/Transport';
 import { NullTransport } from '../transport/NullTransport';
 import { SimTransport } from '../transport/SimTransport';
 import { tk } from '../i18n';
+import { paintLayer } from '../canvas/paintLayer';
 
 export const SCREENS = ['map', 'field', 'drive', 'sim', 'logs', 'results', 'settings'] as const;
 export type Screen = (typeof SCREENS)[number];
@@ -73,6 +74,8 @@ interface AppState {
   /** Start the in-browser simulator (spec ch. 2) and stream its telemetry into the store. */
   connectSim(): void;
   disconnect(): void;
+  /** Bumped when sprayed paint arrives (see canvas/paintLayer). */
+  paintVersion: number;
   simPlaying: boolean;
   simControl(action: 'play' | 'pause' | 'step' | 'reset'): void;
 
@@ -211,6 +214,10 @@ export const useApp = create<AppState>((set, get) => ({
         if (tel.state === 'ESTOP' && prev && prev.state !== 'ESTOP') patch.estopLatched = true;
         set(patch);
       }),
+      tr.on('paint.tiles', (m) => {
+        paintLayer.apply(m);
+        set({ paintVersion: paintLayer.version });
+      }),
       tr.on('event', (ev) => {
         set((s) => ({ events: [...s.events.slice(-(EVENTS_MAX - 1)), ev] }));
         if (ev.level !== 'info' && ev.code !== 'estop') {
@@ -225,7 +232,8 @@ export const useApp = create<AppState>((set, get) => ({
       offs.forEach((f) => f());
       tr.close();
     };
-    set({ transport: tr, telemetry: null, trail: [], simPlaying: true });
+    paintLayer.clear();
+    set({ transport: tr, telemetry: null, trail: [], simPlaying: true, paintVersion: paintLayer.version });
     void tr.connect().then(() => tr.send({ type: 'hello', client: 'app', protocol: 1 }));
   },
   disconnect: () => {
@@ -233,6 +241,7 @@ export const useApp = create<AppState>((set, get) => ({
     unlink = null;
     set({ transport: new NullTransport(), telemetry: null, trail: [] });
   },
+  paintVersion: 0,
   simPlaying: false,
   simControl: (action) => {
     const tr = get().transport;

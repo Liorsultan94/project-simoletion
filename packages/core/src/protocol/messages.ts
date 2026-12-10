@@ -36,6 +36,8 @@ export type Command =
   | { type: 'reset' }
   | { type: 'paint.prime'; on: boolean }
   | { type: 'paint.flush'; seconds: number }
+  /** Manual spray while driving with the joystick (IDLE only; decision 17). */
+  | { type: 'paint.spray'; on: boolean }
   | { type: 'config.set'; patch: DeepPartial<Config> }
   | { type: 'calib.start'; kind: 'wheelRadius' | 'trackWidth' | 'nozzleOffset' }
   // simulation only (ignored by the real robot)
@@ -72,5 +74,19 @@ export interface EventMsg {
   data?: unknown;
 }
 
-export type RobotMessage = Telemetry | EventMsg;
+/**
+ * Changed tiles of the wet-paint raster (spec ch. 6.3), simulation only. Thickness in mm,
+ * row-major TILE×TILE, row = v. Tile (tx, ty) covers u ∈ [tx·TILE·cell, (tx+1)·TILE·cell), same for v.
+ */
+export interface PaintTiles {
+  type: 'paint.tiles';
+  t: number;
+  cell: number;
+  tile: number;
+  /** True when the receiver should drop all tiles it holds first (a new run). */
+  reset?: boolean;
+  tiles: { tx: number; ty: number; data: Float32Array }[];
+}
+
+export type RobotMessage = Telemetry | EventMsg | PaintTiles;
 export type RobotMessageType = RobotMessage['type'];

@@ -2,7 +2,6 @@ import { useEffect, useRef, useState } from 'react';
 import { useApp } from '../store';
 import { t } from '../i18n';
 import { Icon } from '../components/Icon';
-import { Soon } from '../components/Soon';
 import { LiveMiniMap } from '../components/LiveMiniMap';
 
 /** Map a knob offset in the unit disc to (v, ω). Up = forward, right = clockwise (ω < 0). */
@@ -168,21 +167,105 @@ export function DriveScreen() {
               {t('drive.keys')}
             </p>
           </section>
-          <section className="card">
-            <h2>
-              <Icon name="droplet" width={18} height={18} /> {t('cfg.section.paint')} <Soon m="M4" />
-            </h2>
-            <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
-              <button type="button" className="btn" disabled>
-                {t('drive.prime')}
-              </button>
-              <button type="button" className="btn" disabled>
-                {t('drive.flush')}
-              </button>
-            </div>
-          </section>
+          <PaintCard allowed={allowed} />
         </div>
       </div>
+    </div>
+  );
+}
+
+/** Pump, manual spray and flush (M4). Space toggles the spray on a keyboard. */
+function PaintCard({ allowed }: { allowed: boolean }) {
+  const tel = useApp((s) => s.telemetry);
+  const send = useApp((s) => s.send);
+  const cfg = useApp((s) => s.config);
+  const [spray, setSpray] = useState(false);
+  const pumpOn = tel?.paint.pumpOn ?? false;
+  const p = tel?.paint.pressureBar ?? 0;
+  const ready = p >= 0.8 * cfg.pump.setPressureBar;
+
+  const setSprayOn = (on: boolean) => {
+    setSpray(on);
+    send({ type: 'paint.spray', on });
+  };
+  const sprayRef = useRef(setSprayOn);
+  sprayRef.current = setSprayOn;
+  const sprayState = useRef(spray);
+  sprayState.current = spray;
+
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.code !== 'Space' || e.repeat || (e.target as HTMLElement)?.closest?.('input, textarea, select, button')) return;
+      e.preventDefault();
+      sprayRef.current(!sprayState.current);
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, []);
+
+  // the robot drops the spray request on E-STOP, pump off or an empty tank: follow those transitions
+  const prev = useRef<{ pump: boolean; state: string | undefined }>({ pump: false, state: undefined });
+  const events = useApp((s) => s.events);
+  const lastEvent = events[events.length - 1];
+  useEffect(() => {
+    const was = prev.current;
+    const now = { pump: tel?.paint.pumpOn ?? false, state: tel?.state };
+    if ((was.pump && !now.pump) || (was.state === 'IDLE' && now.state !== 'IDLE')) setSpray(false);
+    prev.current = now;
+  }, [tel?.paint.pumpOn, tel?.state]);
+  useEffect(() => {
+    if (lastEvent?.code === 'fault.tank_empty') setSpray(false);
+  }, [lastEvent]);
+
+  return (
+    <section className="card paint-card">
+      <h2>
+        <Icon name="droplet" width={18} height={18} /> {t('cfg.section.paint')}
+        <span className={`badge ${tel?.paint.valveOpen ? 'ok' : pumpOn ? (ready ? 'info' : 'warn') : ''}`} data-testid="paint-status">
+          {tel?.paint.valveOpen ? t('drive.paint.spraying') : pumpOn ? (ready ? t('drive.paint.ready') : t('drive.paint.building')) : t('drive.paint.off')}
+        </span>
+      </h2>
+      <div className="paint-actions">
+        <button
+          type="button"
+          className={`btn big ${spray ? 'danger-solid' : 'primary'}`}
+          disabled={!allowed}
+          aria-pressed={spray}
+          onClick={() => setSprayOn(!spray)}
+          data-testid="spray-toggle"
+        >
+          <Icon name="droplet" /> {spray ? t('drive.paint.stop') : t('drive.paint.start')}
+        </button>
+        <div className="paint-small">
+          <button type="button" className={`btn ${pumpOn ? 'on' : ''}`} disabled={!allowed} aria-pressed={pumpOn} onClick={() => send({ type: 'paint.prime', on: !pumpOn })} data-testid="pump-toggle">
+            {pumpOn ? t('drive.paint.pumpOff') : t('drive.prime')}
+          </button>
+          <button type="button" className="btn" disabled={!allowed} onClick={() => send({ type: 'paint.flush', seconds: 3 })} data-testid="flush">
+            {t('drive.flush')}
+          </button>
+        </div>
+      </div>
+      <div className="paint-meters">
+        <Meter label={t('insp.pressure')} value={p} max={cfg.pump.setPressureBar * 1.1} text={`${p.toFixed(2)} bar`} />
+        <Meter label={t('insp.flow')} value={tel?.paint.flowLmin ?? 0} max={cfg.paint.qRefLmin * 1.1} text={`${(tel?.paint.flowLmin ?? 0).toFixed(3)} L/min`} />
+        <Meter label={t('status.tank')} value={tel?.paint.tankL ?? cfg.paint.initialL} max={cfg.paint.tankVolumeL} text={`${(tel?.paint.tankL ?? cfg.paint.initialL).toFixed(2)} L`} />
+      </div>
+      <p className="hint" style={{ textAlign: 'start' }}>
+        {t('drive.paint.hint')}
+      </p>
+    </section>
+  );
+}
+
+function Meter({ label, value, max, text }: { label: string; value: number; max: number; text: string }) {
+  const f = Math.max(0, Math.min(1, value / max));
+  return (
+    <div className="meter">
+      <span className="lbl">{label}</span>
+      <span className="bar">
+        <i style={{ width: `${f * 100}%` }} />
+      </span>
+      <b className="num">{text}</b>
     </div>
   );
 }
