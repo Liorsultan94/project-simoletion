@@ -70,8 +70,10 @@ test('no screen is wider than the phone', async ({ page }) => {
 
 test('M4: spraying while driving lays paint and empties the tank', async ({ page }) => {
   await expect(page.locator('.mini-read')).toBeVisible();
-  await page.getByTestId('spray-toggle').click();
-  await expect(page.getByTestId('spray-toggle')).toHaveAttribute('aria-pressed', 'true');
+  // lock the spray on (the big button sprays only while held)
+  await page.getByTestId('spray-lock').click();
+  await expect(page.getByTestId('spray-lock')).toHaveAttribute('aria-pressed', 'true');
+  await expect(page.getByTestId('spray-hold')).toHaveAttribute('aria-pressed', 'true');
   await expect(page.getByTestId('paint-status')).toHaveText('מוכן לריסוס', { timeout: 5000 });
   const pad = page.getByTestId('joystick');
   await pad.scrollIntoViewIfNeeded();
@@ -82,7 +84,25 @@ test('M4: spraying while driving lays paint and empties the tank', async ({ page
   await expect(page.getByTestId('paint-status')).toHaveText('מרסס', { timeout: 5000 });
   await page.waitForTimeout(2500);
   await page.mouse.up();
-  await expect(page.locator('.meter').nth(2)).not.toContainText('10.00 L');
-  await page.getByTestId('spray-toggle').click();
-  await expect(page.getByTestId('spray-toggle')).toHaveAttribute('aria-pressed', 'false');
+  await expect(page.getByTestId('drive-tank')).not.toContainText('10.00 L');
+  await page.getByTestId('spray-lock').click();
+  await expect(page.getByTestId('spray-hold')).toHaveAttribute('aria-pressed', 'false');
+});
+
+test('drive screen: full-screen map, speed modes, hold-to-spray', async ({ page }) => {
+  await expect(page.getByTestId('mini-map')).toBeVisible();
+  const box = (await page.getByTestId('mini-map').boundingBox())!;
+  const vp = page.viewportSize()!;
+  expect(box.width).toBeGreaterThan(vp.width * 0.6);
+  await page.getByTestId('drive-mode-slow').click();
+  await expect(page.getByTestId('drive-mode-slow')).toHaveAttribute('aria-checked', 'true');
+  await page.reload();
+  await expect(page.getByTestId('drive-mode-slow')).toHaveAttribute('aria-checked', 'true');
+  const hold = page.getByTestId('spray-hold');
+  const b = (await hold.boundingBox())!;
+  await page.mouse.move(b.x + b.width / 2, b.y + b.height / 2);
+  await page.mouse.down();
+  await expect(hold).toHaveAttribute('aria-pressed', 'true');
+  await page.mouse.up();
+  await expect(hold).toHaveAttribute('aria-pressed', 'false');
 });

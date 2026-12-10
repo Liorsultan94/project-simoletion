@@ -9,24 +9,14 @@ export function joystickToCommand(nx: number, ny: number, vMax: number, omegaMax
   return { v: -ny * vMax, omega: -nx * omegaMax };
 }
 
-function Gauge({ label, value, max, unit }: { label: string; value: number; max: number; unit: string }) {
-  const f = Math.max(-1, Math.min(1, value / max));
-  // bar grows from the centre; physical left = negative
-  const style = f >= 0 ? { left: '50%', width: `${f * 50}%` } : { left: `${50 + f * 50}%`, width: `${-f * 50}%` };
-  return (
-    <div className="gauge">
-      <div className="row">
-        <span>{label}</span>
-        <b className="num">
-          {value.toFixed(2)} {unit}
-        </b>
-      </div>
-      <div className="bar">
-        <i style={style} />
-      </div>
-    </div>
-  );
-}
+/** Driving speed modes: a share of the configured manual limits. */
+const MODES = [
+  { key: 'slow', f: 0.4, icon: '🐢' },
+  { key: 'normal', f: 0.7, icon: '' },
+  { key: 'fast', f: 1, icon: '🐇' },
+] as const;
+type Mode = (typeof MODES)[number]['key'];
+const MODE_KEY = 'fm.drive.mode';
 
 const KEYS: Record<string, [number, number]> = {
   ArrowUp: [0, -1], KeyW: [0, -1], ArrowDown: [0, 1], KeyS: [0, 1],
@@ -72,13 +62,34 @@ function useKeyboardStick() {
   return m > 1 ? { x: x / m, y: y / m } : { x, y };
 }
 
+/**
+ * Manual driving, game style (owner pick, sketch 1): the live map fills the screen, a see-through
+ * joystick under one thumb and a big hold-to-spray button under the other.
+ */
 export function DriveScreen() {
   const config = useApp((s) => s.config);
   const tel = useApp((s) => s.telemetry);
   const send = useApp((s) => s.send);
-  const vMax = config.limits.vManualMax;
-  const wMax = config.limits.omegaMax;
   const allowed = tel?.state === 'IDLE';
+  const [mode, setModeState] = useState<Mode>(() => {
+    try {
+      const m = localStorage.getItem(MODE_KEY);
+      return MODES.some((x) => x.key === m) ? (m as Mode) : 'normal';
+    } catch {
+      return 'normal';
+    }
+  });
+  const setMode = (m: Mode) => {
+    setModeState(m);
+    try {
+      localStorage.setItem(MODE_KEY, m);
+    } catch {
+      /* ignore */
+    }
+  };
+  const f = MODES.find((x) => x.key === mode)!.f;
+  const vMax = config.limits.vManualMax * f;
+  const wMax = config.limits.omegaMax * f;
 
   const padRef = useRef<HTMLDivElement>(null);
   const [pad, setPad] = useState({ x: 0, y: 0 });
@@ -87,8 +98,6 @@ export function DriveScreen() {
   const keyActive = keys.x !== 0 || keys.y !== 0;
   const knob = padActive ? pad : keys;
   const active = padActive || keyActive;
-  const setKnob = setPad;
-  const setActive = setPadActive;
   const cmd = joystickToCommand(knob.x, knob.y, vMax, wMax);
 
   // stream teleop at 10 Hz while the knob is held (only when the robot accepts it)
@@ -106,98 +115,105 @@ export function DriveScreen() {
   const update = (e: React.PointerEvent) => {
     const r = padRef.current!.getBoundingClientRect();
     const R = r.width / 2;
-    let x = (e.clientX - r.left - R) / (R * 0.66);
-    let y = (e.clientY - r.top - R) / (R * 0.66);
+    let x = (e.clientX - r.left - R) / (R * 0.62);
+    let y = (e.clientY - r.top - R) / (R * 0.62);
     const m = Math.hypot(x, y);
     if (m > 1) {
       x /= m;
       y /= m;
     }
-    setKnob({ x, y });
+    setPad({ x, y });
+  };
+  const release = () => {
+    setPadActive(false);
+    setPad({ x: 0, y: 0 });
   };
 
+  const speed = tel ? Math.abs(tel.vel.v) : 0;
+  const heading = tel ? ((((tel.pose.theta * 180) / Math.PI) % 360) + 360) % 360 : 0;
+
   return (
-    <div className="page" data-testid="screen-drive">
-      <div className="page-head">
-        <div>
-          <h1>{t('drive.title')}</h1>
-          <p>{t('drive.hint')}</p>
+    <div className="drive-full" data-testid="screen-drive">
+      <LiveMiniMap full />
+
+      <div className="drive-top">
+        <div className="drive-pill num" dir="ltr" data-testid="drive-readout">
+          {speed.toFixed(2)} m/s · {heading.toFixed(0)}°
         </div>
-        {!allowed && <span className="badge warn">{t('drive.locked')}</span>}
-      </div>
-
-      <div className="drive-layout">
-        <section className="card joy-wrap">
-          <div
-            ref={padRef}
-            className={`joystick ${active ? 'active' : ''} ${allowed ? '' : 'locked'}`}
-            data-testid="joystick"
-            onPointerDown={(e) => {
-              (e.target as Element).setPointerCapture(e.pointerId);
-              setActive(true);
-              update(e);
-            }}
-            onPointerMove={(e) => active && update(e)}
-            onPointerUp={() => {
-              setActive(false);
-              setKnob({ x: 0, y: 0 });
-            }}
-            onPointerCancel={() => {
-              setActive(false);
-              setKnob({ x: 0, y: 0 });
-            }}
-          >
-            <span className="lbl" style={{ top: '3%', left: '50%', transform: 'translateX(-50%)' }}>▲</span>
-            <span className="lbl" style={{ bottom: '3%', left: '50%', transform: 'translateX(-50%)' }}>▼</span>
-            <div className="knob" style={{ transform: `translate(${knob.x * 100}%, ${knob.y * 100}%)` }} />
-          </div>
-        </section>
-
-        <div style={{ display: 'grid', gap: 16 }}>
-          <section className="card mini-card">
-            <LiveMiniMap />
-          </section>
-          <section className="card" style={{ display: 'grid', gap: 14 }}>
-            <Gauge label={t('drive.v')} value={cmd.v} max={vMax} unit="m/s" />
-            <Gauge label={t('drive.omega')} value={cmd.omega} max={wMax} unit="rad/s" />
-            <p className="hint num" style={{ textAlign: 'start' }}>
-              {t('drive.limits', { v: vMax, w: wMax })}
-            </p>
-            <p className="hint desktop-only" style={{ textAlign: 'start' }}>
-              {t('drive.keys')}
-            </p>
-          </section>
-          <PaintCard allowed={allowed} />
+        <div className="seg drive-modes" role="radiogroup" aria-label={t('drive.mode')}>
+          {MODES.map((m) => (
+            <button key={m.key} type="button" role="radio" aria-checked={mode === m.key} aria-selected={mode === m.key} className={mode === m.key ? 'on' : ''} onClick={() => setMode(m.key)} data-testid={`drive-mode-${m.key}`}>
+              {m.icon && <span aria-hidden>{m.icon} </span>}
+              {t(`drive.mode.${m.key}`)}
+            </button>
+          ))}
         </div>
       </div>
+
+      {!allowed && (
+        <div className="drive-locked" role="status">
+          <Icon name="lock" width={16} height={16} /> {t('drive.locked')}
+        </div>
+      )}
+
+      <div className="drive-bottom">
+        <SprayControl allowed={allowed} />
+        <div
+          ref={padRef}
+          className={`joystick glass ${active ? 'active' : ''} ${allowed ? '' : 'locked'}`}
+          data-testid="joystick"
+          aria-label={t('drive.hold')}
+          onPointerDown={(e) => {
+            (e.target as Element).setPointerCapture(e.pointerId);
+            setPadActive(true);
+            update(e);
+          }}
+          onPointerMove={(e) => padActive && update(e)}
+          onPointerUp={release}
+          onPointerCancel={release}
+        >
+          <div className="knob" style={{ transform: `translate(${knob.x * 100}%, ${knob.y * 100}%)` }} />
+        </div>
+      </div>
+      <p className="drive-keys desktop-only">{t('drive.keys')}</p>
     </div>
   );
 }
 
-/** Pump, manual spray and flush (M4). Space toggles the spray on a keyboard. */
-function PaintCard({ allowed }: { allowed: boolean }) {
+/**
+ * Hold the big button to spray; the small lock keeps it on (one hand free, Space on a keyboard).
+ * Pump prime and flush sit beside it. The robot itself only opens the valve while moving.
+ */
+function SprayControl({ allowed }: { allowed: boolean }) {
   const tel = useApp((s) => s.telemetry);
   const send = useApp((s) => s.send);
   const cfg = useApp((s) => s.config);
-  const [spray, setSpray] = useState(false);
+  const [held, setHeld] = useState(false);
+  const [locked, setLocked] = useState(false);
+  const want = allowed && (held || locked);
   const pumpOn = tel?.paint.pumpOn ?? false;
   const p = tel?.paint.pressureBar ?? 0;
   const ready = p >= 0.8 * cfg.pump.setPressureBar;
+  const tank = tel?.paint.tankL ?? cfg.paint.initialL;
 
-  const setSprayOn = (on: boolean) => {
-    setSpray(on);
-    send({ type: 'paint.spray', on });
-  };
-  const sprayRef = useRef(setSprayOn);
-  sprayRef.current = setSprayOn;
-  const sprayState = useRef(spray);
-  sprayState.current = spray;
+  // send only changes of the wish
+  const sent = useRef(false);
+  useEffect(() => {
+    if (want === sent.current) return;
+    sent.current = want;
+    send({ type: 'paint.spray', on: want });
+  }, [want, send]);
+  useEffect(() => () => {
+    if (sent.current) send({ type: 'paint.spray', on: false });
+  }, [send]);
 
+  const lockRef = useRef(setLocked);
+  lockRef.current = setLocked;
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (e.code !== 'Space' || e.repeat || (e.target as HTMLElement)?.closest?.('input, textarea, select, button')) return;
       e.preventDefault();
-      sprayRef.current(!sprayState.current);
+      lockRef.current((v) => !v);
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
@@ -210,62 +226,62 @@ function PaintCard({ allowed }: { allowed: boolean }) {
   useEffect(() => {
     const was = prev.current;
     const now = { pump: tel?.paint.pumpOn ?? false, state: tel?.state };
-    if ((was.pump && !now.pump) || (was.state === 'IDLE' && now.state !== 'IDLE')) setSpray(false);
+    if ((was.pump && !now.pump) || (was.state === 'IDLE' && now.state !== 'IDLE')) {
+      setLocked(false);
+      setHeld(false);
+    }
     prev.current = now;
   }, [tel?.paint.pumpOn, tel?.state]);
   useEffect(() => {
-    if (lastEvent?.code === 'fault.tank_empty') setSpray(false);
+    if (lastEvent?.code === 'fault.tank_empty') {
+      setLocked(false);
+      setHeld(false);
+    }
   }, [lastEvent]);
 
+  const status = tel?.paint.valveOpen ? 'spraying' : pumpOn ? (ready ? 'ready' : 'building') : 'off';
   return (
-    <section className="card paint-card">
-      <h2>
-        <Icon name="droplet" width={18} height={18} /> {t('cfg.section.paint')}
-        <span className={`badge ${tel?.paint.valveOpen ? 'ok' : pumpOn ? (ready ? 'info' : 'warn') : ''}`} data-testid="paint-status">
-          {tel?.paint.valveOpen ? t('drive.paint.spraying') : pumpOn ? (ready ? t('drive.paint.ready') : t('drive.paint.building')) : t('drive.paint.off')}
+    <div className="spray-ctl">
+      <div className="spray-pills">
+        <span className={`drive-pill small ${status}`} data-testid="paint-status">
+          <i className="dot" /> {t(`drive.paint.${status}`)}
         </span>
-      </h2>
-      <div className="paint-actions">
-        <button
-          type="button"
-          className={`btn big ${spray ? 'danger-solid' : 'primary'}`}
-          disabled={!allowed}
-          aria-pressed={spray}
-          onClick={() => setSprayOn(!spray)}
-          data-testid="spray-toggle"
-        >
-          <Icon name="droplet" /> {spray ? t('drive.paint.stop') : t('drive.paint.start')}
-        </button>
-        <div className="paint-small">
-          <button type="button" className={`btn ${pumpOn ? 'on' : ''}`} disabled={!allowed} aria-pressed={pumpOn} onClick={() => send({ type: 'paint.prime', on: !pumpOn })} data-testid="pump-toggle">
-            {pumpOn ? t('drive.paint.pumpOff') : t('drive.prime')}
+        <span className="drive-pill small num" dir="ltr" data-testid="drive-pressure">
+          {p.toFixed(1)} bar
+        </span>
+        <span className="drive-pill small num" dir="ltr" data-testid="drive-tank">
+          {tank.toFixed(2)} L
+        </span>
+      </div>
+      <div className="spray-row">
+        <div className="spray-side">
+          <button type="button" className={`round-btn ${locked ? 'on' : ''}`} disabled={!allowed} aria-pressed={locked} onClick={() => setLocked(!locked)} title={t('drive.paint.lock')} aria-label={t('drive.paint.lock')} data-testid="spray-lock">
+            <Icon name="lock" width={18} height={18} />
           </button>
-          <button type="button" className="btn" disabled={!allowed} onClick={() => send({ type: 'paint.flush', seconds: 3 })} data-testid="flush">
-            {t('drive.flush')}
+          <button type="button" className={`round-btn ${pumpOn ? 'on' : ''}`} disabled={!allowed} aria-pressed={pumpOn} onClick={() => send({ type: 'paint.prime', on: !pumpOn })} title={pumpOn ? t('drive.paint.pumpOff') : t('drive.prime')} aria-label={pumpOn ? t('drive.paint.pumpOff') : t('drive.prime')} data-testid="pump-toggle">
+            <Icon name="droplet" width={18} height={18} />
+          </button>
+          <button type="button" className="round-btn" disabled={!allowed} onClick={() => send({ type: 'paint.flush', seconds: 3 })} title={t('drive.flush')} aria-label={t('drive.flush')} data-testid="flush">
+            <Icon name="waves" width={18} height={18} />
           </button>
         </div>
+        <button
+          type="button"
+          className={`spray-btn ${want ? 'on' : ''}`}
+          disabled={!allowed}
+          aria-pressed={want}
+          data-testid="spray-hold"
+          onPointerDown={(e) => {
+            (e.target as Element).setPointerCapture?.(e.pointerId);
+            setHeld(true);
+          }}
+          onPointerUp={() => setHeld(false)}
+          onPointerCancel={() => setHeld(false)}
+          onKeyDown={(e) => (e.key === 'Enter' ? setLocked(!locked) : undefined)}
+        >
+          {want ? t('drive.paint.spraying') : t('drive.paint.hold')}
+        </button>
       </div>
-      <div className="paint-meters">
-        <Meter label={t('insp.pressure')} value={p} max={cfg.pump.setPressureBar * 1.1} text={`${p.toFixed(2)} bar`} />
-        <Meter label={t('insp.flow')} value={tel?.paint.flowLmin ?? 0} max={cfg.paint.qRefLmin * 1.1} text={`${(tel?.paint.flowLmin ?? 0).toFixed(3)} L/min`} />
-        <Meter label={t('status.tank')} value={tel?.paint.tankL ?? cfg.paint.initialL} max={cfg.paint.tankVolumeL} text={`${(tel?.paint.tankL ?? cfg.paint.initialL).toFixed(2)} L`} />
-      </div>
-      <p className="hint" style={{ textAlign: 'start' }}>
-        {t('drive.paint.hint')}
-      </p>
-    </section>
-  );
-}
-
-function Meter({ label, value, max, text }: { label: string; value: number; max: number; text: string }) {
-  const f = Math.max(0, Math.min(1, value / max));
-  return (
-    <div className="meter">
-      <span className="lbl">{label}</span>
-      <span className="bar">
-        <i style={{ width: `${f * 100}%` }} />
-      </span>
-      <b className="num">{text}</b>
     </div>
   );
 }

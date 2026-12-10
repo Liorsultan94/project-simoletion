@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { fitCamera, renderScene, type Viewport } from '../canvas/scene2d';
 import type { Camera } from '../canvas/camera';
-import { useApp } from '../store';
+import { TRACK_FADE_S, useApp } from '../store';
 import { paintLayer } from '../canvas/paintLayer';
 import { useActiveField } from '../store/field';
 import { t } from '../i18n';
@@ -10,13 +10,14 @@ import { t } from '../i18n';
 const FOLLOW_SPAN_M = 9;
 
 /** A small live map for the drive screen: follows the robot, or shows the whole field. */
-export function LiveMiniMap({ initialMode = 'follow' }: { initialMode?: 'follow' | 'field' } = {}) {
+export function LiveMiniMap({ initialMode = 'follow', full = false }: { initialMode?: 'follow' | 'field'; full?: boolean } = {}) {
   const ref = useRef<HTMLCanvasElement>(null);
   const [mode, setMode] = useState<'follow' | 'field'>(initialMode);
   const config = useApp((s) => s.config);
   const tel = useApp((s) => s.telemetry);
   const parked = useApp((s) => s.parkedPose);
   const trail = useApp((s) => s.trail);
+  const tracks = useApp((s) => s.tracks);
   const paintVersion = useApp((s) => s.paintVersion);
   const frame = useApp((s) => s.fieldFrame);
   const field = useActiveField();
@@ -47,7 +48,7 @@ export function LiveMiniMap({ initialMode = 'follow' }: { initialMode?: 'follow'
     const cam: Camera =
       mode === 'field' && field
         ? fitCamera(field, frame, v, { top: 12, bottom: 12, side: 12 })
-        : { cx: pose.x, cy: pose.y, scale: Math.min(v.w, v.h) / FOLLOW_SPAN_M };
+        : { cx: pose.x, cy: pose.y, scale: Math.min(v.w, v.h) / (full ? Math.min(FOLLOW_SPAN_M, Math.max(5.5, v.w / 70)) : FOLLOW_SPAN_M) };
     renderScene(
       ctx,
       cam,
@@ -71,14 +72,17 @@ export function LiveMiniMap({ initialMode = 'follow' }: { initialMode?: 'follow'
           tank: tel ? tel.paint.tankL / config.paint.tankVolumeL : 1,
         },
         guide: true,
+        tracks: { pts: tracks, now: tel?.t ?? 0, fadeS: TRACK_FADE_S, halfTrack: config.robot.trackWidth / 2 },
+        spraying: !!tel?.paint.valveOpen && (tel?.paint.flowLmin ?? 0) > 0,
+        t: tel?.t ?? 0,
         layers: { grass: true, preview: true, plan: false, furniture: true, robot: true, truth: false, path: true, paint: true },
       },
-      { lighting: false },
+      { lighting: full },
     );
-  }, [mode, field, frame, pose.x, pose.y, pose.theta, trail, paintVersion, tel?.state, size, config]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [mode, full, field, frame, pose.x, pose.y, pose.theta, trail, tracks, paintVersion, tel?.state, size, config]); // eslint-disable-line react-hooks/exhaustive-deps
 
   return (
-    <div className="mini-map">
+    <div className={`mini-map ${full ? 'full' : ''}`}>
       <canvas ref={ref} role="img" aria-label={t('drive.mini')} data-testid="mini-map" />
       <div className="seg mini-seg" role="tablist">
         <button type="button" role="tab" aria-selected={mode === 'follow'} className={mode === 'follow' ? 'on' : ''} onClick={() => setMode('follow')}>
