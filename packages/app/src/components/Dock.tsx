@@ -4,7 +4,7 @@ import { Icon, type IconName } from './Icon';
 import { BrandGlyph } from './StatusBar';
 
 const ICONS: Record<Screen, IconName> = {
-  map: 'map', field: 'field', drive: 'drive', sim: 'sim', logs: 'logs', results: 'results', settings: 'settings',
+  map: 'map', field: 'field', drive: 'drive', logs: 'logs', results: 'results', settings: 'settings',
 };
 
 export function EStopButton() {

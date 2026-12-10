@@ -1,7 +1,7 @@
 import { create } from 'zustand';
 import {
   applyConfigPatch, buildCustomField, buildField, checkParams, FIELD_DEFAULTS, GRASS_TEMPLATES, parseConfig, type Command, type Config, type DeepPartial,
-  type EventMsg, type FieldFrame, type FieldTemplateId, type FaultId, type GrassTemplateId, type MissionPlan, type Pose, type Telemetry,
+  type EventMsg, type FieldFrame, type FieldTemplateId, type GrassTemplateId, type MissionPlan, type Pose, type Telemetry,
 } from '@fm/core';
 import defaultConfigJson from '../../../../config/default.json';
 import { deepMergeLoose } from './merge';
@@ -12,7 +12,7 @@ import { tk } from '../i18n';
 import { paintLayer } from '../canvas/paintLayer';
 import type { MissionResults } from '@fm/sim';
 
-export const SCREENS = ['map', 'field', 'drive', 'sim', 'logs', 'results', 'settings'] as const;
+export const SCREENS = ['map', 'field', 'drive', 'logs', 'results', 'settings'] as const;
 export type Screen = (typeof SCREENS)[number];
 
 const PATCH_KEY = 'fm.config.patch.v1';
@@ -40,7 +40,7 @@ function savePatch(p: DeepPartial<Config>): void {
 
 /** URL hash per screen: plain `#name` only (`#settings` is reserved by the artifact host). */
 export const SCREEN_HASH: Record<Screen, string> = {
-  map: 'map', field: 'field', drive: 'drive', sim: 'sim', logs: 'logs', results: 'results', settings: 'config',
+  map: 'map', field: 'field', drive: 'drive', logs: 'logs', results: 'results', settings: 'config',
 };
 
 function screenFromHash(): Screen {
@@ -75,11 +75,9 @@ interface AppState {
   /** Start the in-browser simulator (spec ch. 2) and stream its telemetry into the store. */
   connectSim(): void;
   disconnect(): void;
-  /** The ready-made scenario being played (Sim panel), if any. */
-  scenario: string | null;
   /** Faults injected into the simulator (Sim panel). */
-  faultsOn: FaultId[];
-  toggleFault(f: FaultId): void;
+  /** Simulation speed (sim link only): the app shows the robot working at ×1..×20. */
+  setSpeed(x: number): void;
   /** Results of the last finished mission (simulation, spec ch. 17). */
   results: MissionResults | null;
   /** The robot's mission plan (spec ch. 10), as last sent by the robot. */
@@ -208,8 +206,6 @@ export const useApp = create<AppState>((set, get) => ({
 
   transport: new NullTransport(),
   send: (cmd) => {
-    // a simulated link drop: nothing but simulator control gets through
-    if (get().faultsOn.includes('link_drop') && !cmd.type.startsWith('sim.')) return;
     get().transport.send(cmd);
   },
   telemetry: null,
@@ -267,19 +263,9 @@ export const useApp = create<AppState>((set, get) => ({
   },
   plan: null,
   results: null,
-  scenario: null,
-  faultsOn: [],
-  toggleFault: (f) => {
-    const on = !get().faultsOn.includes(f);
-    set((s) => ({ faultsOn: on ? [...s.faultsOn, f] : s.faultsOn.filter((x) => x !== f) }));
-    if (f === 'obstacle') {
-      // the bumper is an E-STOP input; it latches, so the switch springs back
-      if (on) get().estop();
-      set((s) => ({ faultsOn: s.faultsOn.filter((x) => x !== 'obstacle') }));
-      return;
-    }
-    if (f === 'link_drop') return; // handled here: the app stops talking (watchdog)
-    get().transport.send({ type: 'sim.fault', fault: f, on, ...(f === 'imu_bias' ? { params: { b: 0.02 } } : {}) });
+  setSpeed: (x) => {
+    get().patchConfig({ sim: { timeScale: x } });
+    if (get().transport.kind === 'sim') get().simControl('play');
   },
   syncField: () => {
     const s = get();
@@ -318,7 +304,7 @@ export const useApp = create<AppState>((set, get) => ({
     if (action === 'play') set({ simPlaying: true });
     if (action === 'pause' || action === 'step') set({ simPlaying: false });
     if (action === 'reset') {
-      set({ trail: [], events: [], estopLatched: false, plan: null, faultsOn: [], results: null });
+      set({ trail: [], events: [], estopLatched: false, plan: null, results: null });
       get().syncField(); // a new run starts with no field
     }
   },
@@ -376,3 +362,6 @@ function syncSoon() {
 }
 
 window.addEventListener('hashchange', () => useApp.setState({ screen: screenFromHash() }));
+
+// read-only hook for the end-to-end tests: the simulator clock [s]
+(window as unknown as { __simT: () => number | undefined }).__simT = () => useApp.getState().telemetry?.t;

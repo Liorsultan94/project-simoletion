@@ -59,25 +59,8 @@ test('E-STOP latches the robot and reset releases it', async ({ page, isMobile }
   await expect(action).not.toHaveClass(/danger-solid/);
 });
 
-test('simulation panel: pause freezes time, step advances it, play resumes', async ({ page }) => {
-  await page.getByTestId('tab-sim').click();
-  const time = page.getByTestId('sim-time');
-  await expect(time).not.toHaveText('00:00.0');
-  await page.getByTestId('sim-pause').click();
-  await expect(page.getByTestId('sim-status')).toHaveText('מושהית');
-  await page.waitForTimeout(300); // telemetry already in flight
-  const t1 = await time.textContent();
-  await page.waitForTimeout(600);
-  await expect(time).toHaveText(t1!);
-  await page.getByTestId('sim-step').click();
-  await expect(time).not.toHaveText(t1!);
-  await page.getByTestId('sim-play').click();
-  await expect(page.getByTestId('sim-status')).toHaveText('רצה');
-  await page.getByTestId('sim-reset').click();
-});
-
 test('no screen is wider than the phone', async ({ page }) => {
-  for (const s of ['map', 'field', 'drive', 'sim', 'logs', 'results', 'settings']) {
+  for (const s of ['map', 'field', 'drive', 'logs', 'results', 'settings']) {
     await page.getByTestId(`tab-${s}`).click();
     await page.waitForTimeout(150);
     const over = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);

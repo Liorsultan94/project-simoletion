@@ -6,7 +6,6 @@ import { ErrorBoundary } from './components/ErrorBoundary';
 import { MapScreen } from './screens/MapScreen';
 import { FieldScreen } from './screens/FieldScreen';
 import { DriveScreen } from './screens/DriveScreen';
-import { SimScreen } from './screens/SimScreen';
 import { LogsScreen } from './screens/LogsScreen';
 import { ResultsScreen } from './screens/ResultsScreen';
 import { SettingsScreen } from './screens/SettingsScreen';
@@ -15,7 +14,6 @@ const SCREENS: Record<Screen, () => JSX.Element> = {
   map: MapScreen,
   field: FieldScreen,
   drive: DriveScreen,
-  sim: SimScreen,
   logs: LogsScreen,
   results: ResultsScreen,
   settings: SettingsScreen,

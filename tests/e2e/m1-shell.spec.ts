@@ -1,8 +1,8 @@
 import { expect, test } from '@playwright/test';
 
-const SCREENS = ['map', 'field', 'drive', 'sim', 'logs', 'results', 'settings'] as const;
+const SCREENS = ['map', 'field', 'drive', 'logs', 'results', 'settings'] as const;
 const HASH: Record<(typeof SCREENS)[number], string> = {
-  map: 'map', field: 'field', drive: 'drive', sim: 'sim', logs: 'logs', results: 'results', settings: 'config',
+  map: 'map', field: 'field', drive: 'drive', logs: 'logs', results: 'results', settings: 'config',
 };
 
 test.beforeEach(async ({ page }) => {

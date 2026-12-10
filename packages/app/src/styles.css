@@ -704,7 +704,7 @@ main.screen { grid-area: main; position: relative; overflow: auto; min-height: 0
 
 /* map overlays on the phone sit above the sheet */
 .map-page.phone .map-tools { top: 12px; }
-.map-page.phone .map-top { flex-direction: row; }
+.map-page.phone .map-top { flex-direction: row; flex-wrap: wrap; }
 
 /* ---------- slim top bar on phones ---------- */
 @media (max-width: 959px) {
@@ -783,3 +783,4 @@ button.fault:disabled { cursor: default; opacity: 0.6; }
 button.fault.on { border-color: var(--red, #dc2626); background: color-mix(in srgb, var(--red, #dc2626) 8%, var(--surface)); }
 button.fault.on .switch { background: var(--red, #dc2626); border-color: var(--red, #dc2626); }
 button.fault.on .switch::after { inset-inline-start: auto; inset-inline-end: 2px; background: #fff; }
+.seg.speed button { padding: 0 9px; }

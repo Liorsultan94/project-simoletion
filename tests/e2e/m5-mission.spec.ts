@@ -35,40 +35,24 @@ test('the A/B buttons wait for RTK FIXED', async ({ page }) => {
   await expect(a).toBeEnabled({ timeout: 12_000 });
 });
 
-test('M7: RTK loss during marking → FAULT; resume once RTK is back', async ({ page }) => {
-  test.setTimeout(60_000);
-  const quick = page.getByTestId('quick-origin');
-  await quick.scrollIntoViewIfNeeded();
-  await expect(quick).toBeEnabled({ timeout: 12_000 });
-  await quick.click();
+test('fast-forward: the speed buttons on the map change how fast the robot works', async ({ page }) => {
   await page.goto('/#map');
-  const act = page.getByTestId('main-action');
-  await act.click(); // plan
-  await expect(act).toContainText('התחלת סימון');
-  await act.click(); // start
-  await expect(act).toContainText('השהיה', { timeout: 10_000 });
-
-  await page.goto('/#sim');
-  const sw = page.getByTestId('fault-rtk_lost');
-  await sw.scrollIntoViewIfNeeded();
-  await sw.click();
-  await expect(sw).toHaveAttribute('aria-checked', 'true');
-  await expect(page.locator('.toast').filter({ hasText: 'איבוד RTK' })).toBeVisible({ timeout: 5_000 });
-  await sw.click(); // RTK back
-  await page.goto('/#map');
-  await expect(act).toContainText('המשך', { timeout: 5_000 });
-  await page.waitForTimeout(1500);
-  await act.click();
-  await expect(act).toContainText('השהיה', { timeout: 15_000 });
+  const x10 = page.getByTestId('speed-10');
+  await expect(x10).toBeVisible();
+  await expect(page.getByTestId('speed-1')).toHaveAttribute('aria-checked', 'true');
+  await x10.click();
+  await expect(x10).toHaveAttribute('aria-checked', 'true');
+  // the simulator clock now runs about ten times faster than the wall clock
+  const clock = () => page.evaluate(() => (window as unknown as { __simT?: () => number }).__simT?.() ?? NaN);
+  const t0 = await clock();
+  await page.waitForTimeout(1000);
+  const dt = (await clock()) - t0;
+  expect(dt).toBeGreaterThan(5);
+  await page.getByTestId('speed-1').click();
 });
 
-test('M7: a ready-made scenario sets up, plans and starts by itself', async ({ page }) => {
-  test.setTimeout(60_000);
+test('there is no simulation control panel', async ({ page }) => {
   await page.goto('/#sim');
-  const run = page.getByTestId('scn-straight');
-  await run.scrollIntoViewIfNeeded();
-  await run.click();
-  await expect(run).toContainText('רץ', { timeout: 3_000 });
-  await page.goto('/#map');
-  await expect(page.getByTestId('main-action')).toContainText('השהיה', { timeout: 20_000 });
+  await expect(page.getByTestId('screen-map')).toBeVisible();
+  await expect(page.getByTestId('tab-sim')).toHaveCount(0);
 });

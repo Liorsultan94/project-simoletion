@@ -100,7 +100,7 @@ export function Inspector() {
           </span>
           <b>{t('insp.offline.title')}</b>
           <p>{t('insp.offline.body')}</p>
-          <button type="button" className="btn sm" onClick={() => go('sim')}>
+          <button type="button" className="btn sm" onClick={() => go('settings')}>
             {t('insp.offline.cta')}
           </button>
         </div>
