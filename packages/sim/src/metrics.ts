@@ -27,7 +27,8 @@ export class MarkingMetrics {
     if (!path) return;
     if (path !== this.lastPath) {
       this.lastPath = path;
-      this.s = path.project(nozzle, 0, path.length);
+      // painting starts at the item's start: search near it (a full circle starts where it ends)
+      this.s = path.project(nozzle, 0, Math.min(path.length, 0.5));
     } else {
       this.s = path.project(nozzle, Math.max(0, this.s - 0.3), Math.min(path.length, this.s + 0.5));
     }

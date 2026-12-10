@@ -262,6 +262,7 @@ describe('M6 acceptance (spec ch. 19): full futsal on the EKF, seed 42', () => {
   it('RMS ≤ 2 cm, max ≤ 5 cm', () => {
     expect(r.rms).toBeLessThan(0.02);
     expect(r.max).toBeLessThan(0.05);
+    expect(r.corner).toBeLessThan(0.03);
   });
   it('coverage ≥ 95%, no gaps', () => {
     expect(r.coverage).toBeGreaterThan(0.95);

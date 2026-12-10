@@ -175,7 +175,9 @@ export class MissionExecutor {
     ph.s = path.project(x.pose, Math.max(0, ph.s - 0.3), Math.min(path.length, ph.s + 0.5));
     const ref = path.at(ph.s);
     const left = path.length - ph.s;
-    const vTop = ph.kind === 'paint' ? ph.vItem : lim.vTransitMax;
+    // slow down ahead of tight curves so ω = v·κ stays inside ωmax (corner arcs, r = 0.25 m)
+    const vCurve = this.curveLimit(path, ph.s, x.v, lim.omegaMax, lim.aMax);
+    const vTop = Math.min(ph.kind === 'paint' ? ph.vItem : lim.vTransitMax, vCurve);
     const s0 = ph.kind === 'paint' ? ph.s0 : 0;
     const vr = Math.max(0, Math.min(vTop, 0.06 + Math.sqrt(2 * lim.aMax * Math.max(0, ph.s - s0)), Math.sqrt(2 * lim.aMax * Math.max(0, left))));
     const k = kanayama(x.pose, ref, Math.max(vr, left > 0.004 ? 0.03 : 0), c.control);
@@ -208,7 +210,7 @@ export class MissionExecutor {
       x.fix === 2 &&
       x.hAcc <= 0.03 &&
       Math.abs(k.ey) <= c.control.maxCrossTrackSpray &&
-      x.v >= c.control.minSpraySpeedFraction * ph.vItem &&
+      x.v >= c.control.minSpraySpeedFraction * Math.min(ph.vItem, vCurve) &&
       x.pressureBar >= 0.8 * c.pump.setPressureBar;
     // a single noisy tick must not chop the line (each close/open costs ~5 cm): the gate closes
     // once a condition has failed for 0.1 s (decision 28); RTK loss is cut by the safety monitor
@@ -220,6 +222,22 @@ export class MissionExecutor {
     if (valve) ph.sprayedTo = Math.max(ph.sprayedTo, Math.min(ph.sOff, ph.s + x.v * c.valve.closeDelayS));
     this.paintedLen = this.doneLen + Math.max(0, Math.min(ph.sOff, ph.s) - ph.sItem);
     return { v: Math.max(0, k.v), omega, valve };
+  }
+
+  /**
+   * Highest speed that lets the robot follow the curvature from s up to its braking distance:
+   * v ≤ 0.8·ωmax/|κ| at every point ahead, reached by braking at aMax (v² = vc² + 2a·d).
+   */
+  private curveLimit(path: Path, s: number, v: number, omegaMax: number, aMax: number): number {
+    const reach = Math.min(path.length, s + (v * v) / (2 * aMax) + 0.1);
+    let lim = Infinity;
+    for (let q = s; q <= reach; q += 0.02) {
+      const k = Math.abs(path.at(q).kappa);
+      if (k < 1e-6) continue;
+      const vc = (0.8 * omegaMax) / k;
+      lim = Math.min(lim, Math.sqrt(vc * vc + 2 * aMax * (q - s)));
+    }
+    return lim;
   }
 
   /** The painted part (item segments only) of the item being painted, for metrics. */
