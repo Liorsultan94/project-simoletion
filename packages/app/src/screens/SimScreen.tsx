@@ -15,6 +15,8 @@ export function SimScreen() {
   const playing = useApp((s) => s.simPlaying);
   const control = useApp((s) => s.simControl);
   const simT = useApp((s) => s.telemetry?.t ?? 0);
+  const quick = useApp((s) => s.quickOrigin);
+  const canQuick = useApp((s) => s.telemetry?.state === 'IDLE' && s.telemetry.gnss.fix === 2 && !s.telemetry.frame?.set);
   const mm = Math.floor(simT / 60);
   const ss = (simT % 60).toFixed(1).padStart(4, '0');
 
@@ -46,6 +48,9 @@ export function SimScreen() {
           </button>
           <button type="button" className="btn ghost" disabled={!connected} onClick={() => control('reset')} data-testid="sim-reset">
             <Icon name="reset" /> {t('sim.reset')}
+          </button>
+          <button type="button" className="btn" disabled={!connected || !canQuick} onClick={quick} data-testid="sim-quick-ab">
+            <Icon name="pin" /> {t('sim.quickAB')}
           </button>
           <span className="spacer" />
           <div className="stat" style={{ textAlign: 'end' }}>

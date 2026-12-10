@@ -24,8 +24,8 @@ export function useMission(): MissionView {
   const connected = useApp((s) => s.transport.kind !== 'none');
   const state = tel?.state;
 
-  // A/B come from the robot (M3) and the plan from the planner (M5): until then these steps stay open.
-  const originSet = state !== undefined && !['BOOT', 'IDLE', 'WAIT_RTK', 'SET_ORIGIN'].includes(state);
+  // A/B and the plan come from the robot
+  const originSet = tel?.frame?.set === true;
   const planned = state !== undefined && ['PLANNED', 'READY', 'MARKING', 'PAUSED', 'DONE'].includes(state);
   const marked = state === 'DONE';
 

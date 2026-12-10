@@ -8,7 +8,6 @@ import { useCurrentField } from '../store/field';
 import { t, tk } from '../i18n';
 import { FieldPreview } from '../components/FieldPreview';
 import { Icon } from '../components/Icon';
-import { Soon } from '../components/Soon';
 
 const TEMPLATES: FieldTemplateId[] = [...GRASS_TEMPLATES, 'custom'];
 
@@ -140,6 +139,46 @@ function CustomEditor() {
         </button>
       </div>
     </div>
+  );
+}
+
+/** A and B (spec ch. 8): saved where the robot stands, or in one click in the simulator. */
+function OriginCard() {
+  const tel = useApp((s) => s.telemetry);
+  const kind = useApp((s) => s.transport.kind);
+  const send = useApp((s) => s.send);
+  const quick = useApp((s) => s.quickOrigin);
+  const can = kind !== 'none' && tel?.state === 'IDLE' && tel.gnss.fix === 2;
+  const set = tel?.frame?.set === true;
+  return (
+    <section className="card" id="field-origin">
+      <h2>
+        <Icon name="pin" width={18} height={18} /> {t('field.origin.title')}
+        {set && <span className="badge ok" data-testid="origin-ok">{t('field.origin.done')}</span>}
+      </h2>
+      <div className="step">
+        <span className="pin a">A</span>
+        <span className="grow">{t('field.origin.A')}</span>
+        <button type="button" className="btn sm" disabled={!can} onClick={() => send({ type: 'origin.set', point: 'A' })} data-testid="set-a">
+          {t('field.origin.setA')}
+        </button>
+      </div>
+      <div className="step">
+        <span className="pin b">B</span>
+        <span className="grow">{t('field.origin.B')}</span>
+        <button type="button" className="btn sm" disabled={!can} onClick={() => send({ type: 'origin.set', point: 'B' })} data-testid="set-b">
+          {t('field.origin.setB')}
+        </button>
+      </div>
+      {kind === 'sim' && (
+        <button type="button" className="btn primary" style={{ marginTop: 10, width: '100%' }} disabled={!can} onClick={quick} data-testid="quick-origin">
+          <Icon name="pin" /> {t('field.origin.quick')}
+        </button>
+      )}
+      <p className="hint" style={{ marginTop: 10 }}>
+        {!can && kind !== 'none' && !set ? t('field.origin.wait') : t('field.origin.hint')}
+      </p>
+    </section>
   );
 }
 
@@ -320,28 +359,7 @@ export function FieldScreen() {
             </div>
           </section>
 
-          <section className="card" id="field-origin">
-            <h2>
-              <Icon name="pin" width={18} height={18} /> {t('field.origin.title')} <Soon m="M3" />
-            </h2>
-            <div className="step">
-              <span className="pin a">A</span>
-              <span className="grow">{t('field.origin.A')}</span>
-              <button type="button" className="btn sm" disabled>
-                {t('field.origin.setA')}
-              </button>
-            </div>
-            <div className="step">
-              <span className="pin b">B</span>
-              <span className="grow">{t('field.origin.B')}</span>
-              <button type="button" className="btn sm" disabled>
-                {t('field.origin.setB')}
-              </button>
-            </div>
-            <p className="hint" style={{ marginTop: 10 }}>
-              {t('field.origin.hint')}
-            </p>
-          </section>
+          <OriginCard />
         </div>
       </div>
     </div>

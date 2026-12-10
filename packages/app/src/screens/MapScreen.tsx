@@ -29,7 +29,7 @@ export function MapScreen() {
   const fitted = useRef<unknown>(null);
   const frame = useRef(0);
   const [layers, setLayers] = useState<Layers>({
-    grass: true, preview: true, plan: false, furniture: true, robot: true, truth: true, path: true, paint: true,
+    grass: true, preview: true, plan: true, furniture: true, robot: true, truth: true, path: true, paint: true,
   });
   const [follow, setFollow] = useState(false);
   const [crashed3d] = useState(() => {
@@ -59,6 +59,8 @@ export function MapScreen() {
   const fieldFrame = useApp((s) => s.fieldFrame);
   const parked = useApp((s) => s.parkedPose);
   const trail = useApp((s) => s.trail);
+  const plan = useApp((s) => s.plan);
+  const planIndex = tel?.mission && tel.state !== 'DONE' ? tel.mission.itemIndex : tel?.state === 'DONE' ? 1e9 : -1;
   const paintVersion = useApp((s) => s.paintVersion);
   const field = useCurrentField();
   const wide = useWide();
@@ -98,11 +100,11 @@ export function MapScreen() {
       const ctx = c?.getContext('2d');
       if (!c || !ctx || vpRef.current.w === 0) return;
       renderScene(ctx, camRef.current, vpRef.current, {
-        field, frame: fieldFrame, robot: pose, truth: tel?.truth ?? null, trail, paint: paintLayer, look, layers, highlight,
+        field, frame: fieldFrame, robot: pose, truth: tel?.truth ?? null, trail, paint: paintLayer, plan, planIndex, look, layers, highlight,
       });
       drawOverlay(ctx, camRef.current, vpRef.current);
     });
-  }, [field, fieldFrame, layers, highlight, trail, paintVersion, pose.x, pose.y, pose.theta, tel?.truth, look.state, look.tank, config]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [field, fieldFrame, layers, highlight, trail, plan, planIndex, paintVersion, pose.x, pose.y, pose.theta, tel?.truth, look.state, look.tank, config]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const fit = useCallback(() => {
     if (!field) {
@@ -120,8 +122,14 @@ export function MapScreen() {
     const ro = new ResizeObserver(() => {
       const r = c.getBoundingClientRect();
       const dpr = Math.min(window.devicePixelRatio || 1, 2);
-      c.width = Math.round(r.width * dpr);
-      c.height = Math.round(r.height * dpr);
+      const W = Math.round(r.width * dpr);
+      const H = Math.round(r.height * dpr);
+      // setting the size clears the canvas: only when it really changed (this observer is
+      // re-created on every telemetry frame, and its first callback would make the map flicker)
+      if (c.width !== W || c.height !== H) {
+        c.width = W;
+        c.height = H;
+      } else if (vpRef.current.w === r.width && vpRef.current.h === r.height) return;
       const first = vpRef.current.w === 0;
       vpRef.current = { w: r.width, h: r.height, dpr };
       if (first || fitted.current !== field) {

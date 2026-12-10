@@ -38,6 +38,18 @@ const name = (key: string) => {
 export function LinesList({ field, selected, onSelect }: { field: FieldDef | null; selected: string | null; onSelect: (key: string | null) => void }) {
   const groups = useMemo(() => lineGroups(field), [field]);
   const mission = useApp((s) => s.telemetry?.mission);
+  const plan = useApp((s) => s.plan);
+  const state = useApp((s) => s.telemetry?.state);
+  // each line's status from the plan order and the robot's progress
+  const status = useMemo(() => {
+    const m = new Map<string, 'done' | 'now'>();
+    if (!plan || !mission) return m;
+    plan.items.forEach((it, i) => {
+      const st = i < mission.itemIndex || state === 'DONE' ? 'done' : i === mission.itemIndex && state === 'MARKING' ? 'now' : null;
+      if (st) for (const id of it.ids) m.set(id, st);
+    });
+    return m;
+  }, [plan, mission, state]);
   const total = groups.reduce((a, g) => a + g.length, 0);
   const painted = mission?.paintedLen ?? 0;
 
@@ -56,6 +68,8 @@ export function LinesList({ field, selected, onSelect }: { field: FieldDef | nul
           <ul className="lines" role="listbox" aria-label={t('lines.title')}>
             {groups.map((g) => {
               const on = selected === g.key;
+              const sts = g.ids.map((id) => status.get(id));
+              const st = sts.every((x) => x === 'done') ? 'done' : sts.some((x) => x === 'now') ? 'now' : 'todo';
               return (
                 <li key={g.key}>
                   <button
@@ -66,7 +80,7 @@ export function LinesList({ field, selected, onSelect }: { field: FieldDef | nul
                     onClick={() => onSelect(on ? null : g.key)}
                     data-testid={`line-${g.key}`}
                   >
-                    <span className="st todo" title={t('lines.todo')} aria-label={t('lines.todo')}>
+                    <span className={`st ${st}`} title={tk(`lines.${st}`)} aria-label={tk(`lines.${st}`)} data-st={st}>
                       <Icon name="check" />
                     </span>
                     <span className="nm">{name(g.key)}</span>

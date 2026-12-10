@@ -1,7 +1,7 @@
 import { create } from 'zustand';
 import {
-  applyConfigPatch, FIELD_DEFAULTS, GRASS_TEMPLATES, parseConfig, type Command, type Config, type DeepPartial,
-  type EventMsg, type FieldFrame, type FieldTemplateId, type GrassTemplateId, type Pose, type Telemetry,
+  applyConfigPatch, buildCustomField, buildField, checkParams, FIELD_DEFAULTS, GRASS_TEMPLATES, parseConfig, type Command, type Config, type DeepPartial,
+  type EventMsg, type FieldFrame, type FieldTemplateId, type GrassTemplateId, type MissionPlan, type Pose, type Telemetry,
 } from '@fm/core';
 import defaultConfigJson from '../../../../config/default.json';
 import { deepMergeLoose } from './merge';
@@ -74,6 +74,12 @@ interface AppState {
   /** Start the in-browser simulator (spec ch. 2) and stream its telemetry into the store. */
   connectSim(): void;
   disconnect(): void;
+  /** The robot's mission plan (spec ch. 10), as last sent by the robot. */
+  plan: MissionPlan | null;
+  /** Send the selected field to the robot (on connect and whenever it changes). */
+  syncField(): void;
+  /** Simulation quick set-up: survey A at the world origin and B along +x, |AB| = field length. */
+  quickOrigin(): void;
   /** Bumped when sprayed paint arrives (see canvas/paintLayer). */
   paintVersion: number;
   simPlaying: boolean;
@@ -210,10 +216,16 @@ export const useApp = create<AppState>((set, get) => ({
           trail = [...trail.slice(trail.length >= TRAIL_MAX ? 1 : 0), { x: tel.pose.x, y: tel.pose.y }];
         }
         const patch: Partial<AppState> = { telemetry: tel, trail };
+        const f = tel.frame;
+        if (f?.set) {
+          const cur = get().fieldFrame;
+          if (cur.A.x !== f.A.x || cur.A.y !== f.A.y || cur.alpha !== f.alpha) patch.fieldFrame = { A: f.A, alpha: f.alpha };
+        }
         // latch on the transition only, so telemetry already in flight cannot undo a reset
         if (tel.state === 'ESTOP' && prev && prev.state !== 'ESTOP') patch.estopLatched = true;
         set(patch);
       }),
+      tr.on('plan', (m) => set({ plan: m.plan })),
       tr.on('paint.tiles', (m) => {
         paintLayer.apply(m);
         set({ paintVersion: paintLayer.version });
@@ -234,12 +246,40 @@ export const useApp = create<AppState>((set, get) => ({
     };
     paintLayer.clear();
     set({ transport: tr, telemetry: null, trail: [], simPlaying: true, paintVersion: paintLayer.version });
-    void tr.connect().then(() => tr.send({ type: 'hello', client: 'app', protocol: 1 }));
+    void tr.connect().then(() => {
+      tr.send({ type: 'hello', client: 'app', protocol: 1 });
+      get().syncField();
+    });
+  },
+  plan: null,
+  syncField: () => {
+    const s = get();
+    if (s.transport.kind === 'none') return;
+    const tpl = s.fieldTemplate;
+    if (tpl === 'custom') {
+      if (s.customJson) s.send({ type: 'field.import', format: 'json', data: s.customJson });
+      return;
+    }
+    if (checkParams(tpl, s.fieldParams[tpl]).length > 0) return;
+    s.send({ type: 'field.load', template: tpl, params: s.fieldParams[tpl] });
+  },
+  quickOrigin: () => {
+    const s = get();
+    let len = 40;
+    try {
+      const tpl = s.fieldTemplate;
+      if (tpl !== 'custom') len = buildField(tpl, s.fieldParams[tpl]).length;
+      else if (s.customJson) len = Math.max(5, buildCustomField(JSON.parse(s.customJson)).length);
+    } catch {
+      /* keep the default */
+    }
+    s.send({ type: 'origin.set', point: 'A', at: { x: 0, y: 0 } });
+    s.send({ type: 'origin.set', point: 'B', at: { x: len, y: 0 } });
   },
   disconnect: () => {
     unlink?.();
     unlink = null;
-    set({ transport: new NullTransport(), telemetry: null, trail: [] });
+    set({ transport: new NullTransport(), telemetry: null, trail: [], plan: null });
   },
   paintVersion: 0,
   simPlaying: false,
@@ -248,7 +288,10 @@ export const useApp = create<AppState>((set, get) => ({
     tr.send({ type: 'sim.control', action, timeScale: get().config.sim.timeScale, seed: get().config.sim.seed });
     if (action === 'play') set({ simPlaying: true });
     if (action === 'pause' || action === 'step') set({ simPlaying: false });
-    if (action === 'reset') set({ trail: [], events: [], estopLatched: false });
+    if (action === 'reset') {
+      set({ trail: [], events: [], estopLatched: false, plan: null });
+      get().syncField(); // a new run starts with no field
+    }
   },
 
   estopLatched: false,
@@ -265,20 +308,24 @@ export const useApp = create<AppState>((set, get) => ({
   setFieldTemplate: (fieldTemplate) => {
     set({ fieldTemplate });
     saveField(get());
+    get().syncField();
   },
   fieldParams: initialField.params,
   setFieldParam: (t, key, value) => {
     set((s) => ({ fieldParams: { ...s.fieldParams, [t]: { ...s.fieldParams[t], [key]: value } } }));
     saveField(get());
+    syncSoon();
   },
   resetFieldParams: (t) => {
     set((s) => ({ fieldParams: { ...s.fieldParams, [t]: defaultParams()[t] } }));
     saveField(get());
+    get().syncField();
   },
   customJson: initialField.customJson,
   setCustomJson: (customJson) => {
     set({ customJson });
     saveField(get());
+    get().syncField();
   },
   fieldFrame: { A: { x: 0, y: 0 }, alpha: 0 },
   parkedPose: { x: -1.4, y: 1.8, theta: 0.12 },
@@ -291,5 +338,12 @@ export const useApp = create<AppState>((set, get) => ({
   },
   dismissToast: (id) => set((s) => ({ toasts: s.toasts.filter((x) => x.id !== id) })),
 }));
+
+/** Typing in a dimension sends the field once the typing stops. */
+let syncTimer: ReturnType<typeof setTimeout> | undefined;
+function syncSoon() {
+  clearTimeout(syncTimer);
+  syncTimer = setTimeout(() => useApp.getState().syncField(), 400);
+}
 
 window.addEventListener('hashchange', () => useApp.setState({ screen: screenFromHash() }));

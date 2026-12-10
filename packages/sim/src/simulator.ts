@@ -97,7 +97,7 @@ export class Simulator {
   private origin: { A?: { x: number; y: number }; B?: { x: number; y: number } } = {};
   originSet = false;
   plan: MissionPlan | null = null;
-  private planDirty = false;
+  private planDirty = true;
   exec: MissionExecutor | null = null;
   readonly metrics = new MarkingMetrics();
 

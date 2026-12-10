@@ -1,4 +1,4 @@
-import type { FieldDef, FieldFrame, Furniture, Pose, Primitive, Vec2 } from '@fm/core';
+import type { FieldDef, FieldFrame, Furniture, MissionPlan, Pose, Primitive, Vec2 } from '@fm/core';
 import { applyWorldTransform, screenToWorld, type Camera } from './camera';
 import { getTextures, worldPattern } from './textures';
 import { drawRobot, type RobotLook } from './robot2d';
@@ -34,6 +34,9 @@ export interface Scene {
   paint?: PaintLayer | null;
   /** Estimated nozzle path, world metres. */
   trail?: ReadonlyArray<Vec2> | null;
+  /** The robot's mission plan (field frame) and the item being worked on. */
+  plan?: MissionPlan | null;
+  planIndex?: number;
   look: RobotLook;
   layers: Layers;
 }
@@ -518,9 +521,18 @@ export function renderScene(ctx: CanvasRenderingContext2D, cam: Camera, vp: View
   }
   applyWorldTransform(ctx, cam, vp.w, vp.h, vp.dpr);
   if (scene.field) {
-    if (scene.layers.preview) drawLines(ctx, cam, scene, 'paint');
+    if (scene.layers.preview) {
+      // once there is a plan, the preview fades so the sprayed paint stands out against it
+      const fade = scene.plan && scene.layers.paint;
+      if (fade) ctx.globalAlpha = 0.38;
+      drawLines(ctx, cam, scene, 'paint');
+      ctx.globalAlpha = 1;
+    }
     if (scene.layers.furniture) drawFurniture(ctx, cam, scene);
-    if (scene.layers.plan) drawLines(ctx, cam, scene, 'plan');
+    if (scene.layers.plan) {
+      if (scene.plan && scene.plan.items.length) drawRoute(ctx, cam, scene, scene.plan, scene.planIndex ?? -1);
+      else drawLines(ctx, cam, scene, 'plan');
+    }
     if (scene.highlight?.size) drawHighlight(ctx, cam, scene);
   }
   if (scene.layers.path && scene.trail && scene.trail.length > 1) drawTrail(ctx, cam, scene.trail);
@@ -528,6 +540,76 @@ export function renderScene(ctx: CanvasRenderingContext2D, cam: Camera, vp: View
   if (scene.layers.grass && opts.lighting !== false) drawLight(ctx, vp);
   if (scene.layers.truth && scene.truth) drawRobot(ctx, cam, vp, scene.truth, scene.look, { ghost: true });
   if (scene.layers.robot && scene.robot) drawRobot(ctx, cam, vp, scene.robot, scene.look);
+}
+
+/**
+ * The planned route (spec ch. 10): straight transits as thin cyan dashes with arrow heads, the
+ * order of the lines as numbered badges at each lead-in. Lines already marked fade out.
+ */
+function drawRoute(ctx: CanvasRenderingContext2D, cam: Camera, scene: Scene, plan: MissionPlan, index: number): void {
+  const px = 1 / cam.scale;
+  ctx.save();
+  ctx.translate(scene.frame.A.x, scene.frame.A.y);
+  ctx.rotate(scene.frame.alpha);
+  ctx.lineCap = 'round';
+  let prev: Vec2 | null = null;
+  plan.items.forEach((it, i) => {
+    const done = index >= 0 && i < index;
+    if (prev) {
+      ctx.strokeStyle = done ? 'rgba(56, 189, 248, 0.25)' : 'rgba(56, 189, 248, 0.9)';
+      ctx.lineWidth = 1.5 * px;
+      ctx.setLineDash([5 * px, 5 * px]);
+      ctx.beginPath();
+      ctx.moveTo(prev.x, prev.y);
+      ctx.lineTo(it.leadIn.x, it.leadIn.y);
+      ctx.stroke();
+      ctx.setLineDash([]);
+      const a = Math.atan2(it.leadIn.y - prev.y, it.leadIn.x - prev.x);
+      const L = Math.hypot(it.leadIn.x - prev.x, it.leadIn.y - prev.y);
+      if (L > 14 * px) {
+        const m = { x: (prev.x + it.leadIn.x) / 2, y: (prev.y + it.leadIn.y) / 2 };
+        const h = 6 * px;
+        ctx.fillStyle = ctx.strokeStyle;
+        ctx.beginPath();
+        ctx.moveTo(m.x + Math.cos(a) * h, m.y + Math.sin(a) * h);
+        ctx.lineTo(m.x + Math.cos(a + 2.5) * h, m.y + Math.sin(a + 2.5) * h);
+        ctx.lineTo(m.x + Math.cos(a - 2.5) * h, m.y + Math.sin(a - 2.5) * h);
+        ctx.fill();
+      }
+    }
+    prev = it.kind === 'dot' ? it.dot! : it.leadOut;
+  });
+  // numbered badges; skip ones that would sit on top of each other
+  const placed: Vec2[] = [];
+  const r = 7.5 * px;
+  plan.items.forEach((it, i) => {
+    const p = it.kind === 'dot' ? it.dot! : it.leadIn;
+    if (placed.some((q) => Math.hypot(q.x - p.x, q.y - p.y) < 2.2 * r)) return;
+    placed.push(p);
+    const cur = i === index;
+    const done = index >= 0 && i < index;
+    ctx.globalAlpha = done ? 0.35 : 1;
+    ctx.fillStyle = cur ? '#f59e0b' : '#0ea5e9';
+    ctx.beginPath();
+    ctx.arc(p.x, p.y, r, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.strokeStyle = 'rgba(255,255,255,0.9)';
+    ctx.lineWidth = 1.2 * px;
+    ctx.stroke();
+    // text upright on screen whatever the frame rotation
+    ctx.save();
+    ctx.translate(p.x, p.y);
+    ctx.rotate(-scene.frame.alpha);
+    ctx.scale(1, -1);
+    ctx.fillStyle = '#fff';
+    ctx.font = `700 ${9 * px}px system-ui, sans-serif`;
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText(String(i + 1), 0, 0.5 * px);
+    ctx.restore();
+  });
+  ctx.globalAlpha = 1;
+  ctx.restore();
 }
 
 /** Sprayed paint tiles, placed in the field frame (A, α). */
