@@ -39,6 +39,8 @@ export interface PlanOptions {
   vPaint: number;
   vTransit: number;
   omegaMax: number;
+  /** Acceleration limit [m/s^2]; when given, the time estimate counts slowing down for tight arcs. */
+  aMax?: number;
   leadIn: number;
   turnPenaltyS: number;
   maxIter: number;
@@ -127,6 +129,19 @@ function makeItem(ids: string[], segs: Seg[], o: PlanOptions): PlanItem {
     length: path.length,
     vPaint: Math.min(o.vPaint, o.omegaMax * rMin),
   };
+}
+
+/** Painting time of one item: lead-in/out at paint speed, tight arcs at the controller's curve speed. */
+function itemPaintS(it: PlanItem, o: PlanOptions): number {
+  const v = Math.max(0.05, it.vPaint);
+  let t = (2 * o.leadIn) / v + 1;
+  for (const sg of it.segs) {
+    const vc = sg.kind === 'arc' ? Math.min(v, 0.8 * o.omegaMax * sg.r) : v;
+    t += sg.len / vc;
+    // braking into the arc and speeding up after it (mission executor curve limit)
+    if (o.aMax && vc < v) t += ((v - vc) * (v - vc)) / (o.aMax * v);
+  }
+  return t;
 }
 
 function startPose(it: PlanItem): Pose {
@@ -238,7 +253,7 @@ export function planMission(field: FieldDef, from: Pose, o: PlanOptions, now: ()
       paintS += 1;
     } else {
       paintLen += it.length;
-      paintS += (it.length + 2 * o.leadIn) / Math.max(0.05, it.vPaint) + 1;
+      paintS += itemPaintS(it, o);
     }
     pose = endPose(it);
   }

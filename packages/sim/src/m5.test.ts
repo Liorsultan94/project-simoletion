@@ -147,7 +147,7 @@ describe('M5 acceptance (spec ch. 19): full futsal on the true pose', () => {
     expect(r.corner).toBeLessThan(0.03);
     expect(r.thicknessMm).toBeGreaterThan(0.12);
     expect(r.thicknessMm).toBeLessThan(0.18);
-    expect(Math.abs(r.timeS - r.estTimeS) / r.estTimeS).toBeLessThan(0.25);
+    expect(Math.abs(r.timeS - r.estTimeS) / r.estTimeS).toBeLessThan(0.1);
     expect(Math.abs(r.paintL - r.estPaintL) / r.estPaintL).toBeLessThan(0.15);
   });
 });

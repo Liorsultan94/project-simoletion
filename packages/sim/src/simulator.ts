@@ -260,6 +260,7 @@ export class Simulator {
           vPaint: paintSpeed(c),
           vTransit: c.limits.vTransitMax,
           omegaMax: c.limits.omegaMax,
+          aMax: c.limits.aMax,
           leadIn: c.control.leadInM,
           turnPenaltyS: c.planner.turnPenaltyS,
           maxIter: c.planner.twoOptMaxIter,
