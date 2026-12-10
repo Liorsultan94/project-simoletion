@@ -8,3 +8,5 @@ export * from './protocol/messages.js';
 export * from './math/vec2.js';
 export * from './geo/frames.js';
 export * from './fields/index.js';
+export * from './planner/index.js';
+export * from './control/index.js';

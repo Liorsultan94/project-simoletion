@@ -10,3 +10,4 @@ export * from './paint.js';
 export * from './raster.js';
 export * from './simulator.js';
 export * from './runner.js';
+export * from './metrics.js';

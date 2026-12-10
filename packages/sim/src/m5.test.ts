@@ -1,0 +1,224 @@
+import { describe, expect, it } from 'vitest';
+import { applyConfigPatch, buildField, parseConfig, Path, planMission, segFromPrimitive, type Config, type DeepPartial } from '@fm/core';
+import raw from '../../../config/default.json';
+import { lineWidth, paintSpeed, Simulator } from './index.js';
+
+const base = parseConfig(raw);
+const cfg = (patch: DeepPartial<Config> = {}) => applyConfigPatch(base, patch);
+const FRAME = { A: { x: 0, y: 0 }, alpha: 0 };
+
+function opts(c: Config) {
+  return {
+    vPaint: paintSpeed(c), vTransit: c.limits.vTransitMax, omegaMax: c.limits.omegaMax, leadIn: c.control.leadInM,
+    turnPenaltyS: c.planner.turnPenaltyS, maxIter: c.planner.twoOptMaxIter, mergeTol: c.planner.mergeTolM,
+    litresPerM: 0.012, litresPerDot: 0.003, avgPowerW: 76,
+  };
+}
+
+/** Run a whole mission to DONE (or a time limit) and return the simulator. */
+function runMission(c: Config, template: 'futsal' | 'tennis', limitS = 1500) {
+  const sim = new Simulator({ config: c, start: { x: -1, y: -1, theta: 0 }, frame: FRAME });
+  sim.runFor(0.6);
+  sim.handle({ type: 'field.load', template });
+  sim.runFor(6); // RTK FIXED
+  sim.handle({ type: 'mission.plan' });
+  expect(sim.state).toBe('PLANNED');
+  sim.handle({ type: 'mission.start' });
+  for (let t = 0; t < limitS && sim.state !== 'DONE'; t += 1) sim.runFor(1);
+  return sim;
+}
+
+/** Share of the cells in the inner band of every painted line that hold ≥ 50% of the target film (spec ch. 17). */
+function coverage(sim: Simulator, c: Config): number {
+  const field = sim.field!;
+  const w = lineWidth(c);
+  const target = c.paint.wetThicknessMm;
+  let n = 0;
+  let ok = 0;
+  for (const p of field.primitives) {
+    if (p.kind === 'dot') continue;
+    const path = new Path([segFromPrimitive(p)]);
+    const step = 0.01;
+    for (let s = w / 2; s <= path.length - w / 2; s += step) {
+      const r = path.at(s);
+      const nx = -Math.sin(r.theta);
+      const ny = Math.cos(r.theta);
+      for (let d = -(w / 2 - 0.015); d <= w / 2 - 0.015; d += 0.01) {
+        const u = r.p.x + nx * d;
+        const v = r.p.y + ny * d;
+        n++;
+        if (sim.raster.at(u, v) >= 0.5 * target) ok++;
+      }
+    }
+  }
+  return ok / n;
+}
+
+describe('planner (spec ch. 10)', () => {
+  it('plans the futsal field fast, painting every line once', () => {
+    const c = cfg();
+    const f = buildField('futsal');
+    const plan = planMission(f, { x: -1, y: -1, theta: 0 }, opts(c), () => performance.now());
+    const lineLen = f.primitives.reduce((a, p) => a + (p.kind === 'dot' ? 0 : new Path([segFromPrimitive(p)]).length), 0);
+    expect(plan.totalPaintLen).toBeCloseTo(lineLen, 1);
+    expect(plan.planMs).toBeLessThan(500);
+    expect(plan.items.length).toBeGreaterThan(3);
+    expect(plan.totalTransitLen).toBeLessThan(plan.totalPaintLen);
+  });
+
+  it('refuses to plan without a field or an origin', () => {
+    const sim = new Simulator({ config: cfg(), start: { x: 0, y: 0, theta: 0 } });
+    sim.runFor(0.6);
+    sim.handle({ type: 'mission.plan' });
+    expect(sim.state).toBe('IDLE');
+    sim.handle({ type: 'field.load', template: 'futsal' });
+    sim.handle({ type: 'mission.plan' });
+    expect(sim.state).toBe('IDLE'); // no A/B yet
+    sim.handle({ type: 'origin.set', point: 'A', at: { x: 0, y: 0 } });
+    sim.handle({ type: 'origin.set', point: 'B', at: { x: 3, y: 0 } });
+    expect(sim.originSet).toBe(false); // AB < 5 m
+    sim.handle({ type: 'origin.set', point: 'B', at: { x: 0, y: 40 } });
+    expect(sim.originSet).toBe(true);
+    sim.handle({ type: 'mission.plan' });
+    expect(sim.state).toBe('PLANNED');
+  });
+});
+
+describe('path projection', () => {
+  it('tracks across the seam of a full circle', () => {
+    const circle = new Path([segFromPrimitive({ kind: 'arc', id: 'c', c: { x: 0, y: 0 }, r: 3, a0: 0, a1: 2 * Math.PI })]);
+    const L = circle.length;
+    const near = circle.at(L - 0.01).p;
+    expect(circle.project(near, L - 0.3, L)).toBeGreaterThan(L - 0.05);
+    const start = circle.at(0.01).p;
+    expect(circle.project(start, 0, 0.5)).toBeLessThan(0.05);
+  });
+});
+
+describe('controller (spec ch. 11.2)', () => {
+  it('pulls a 10 cm start offset onto a straight line within 1.5 m, overshoot ≤ 2 cm', () => {
+    const c = cfg();
+    const sim = new Simulator({ config: c, start: { x: -0.6, y: 0.1, theta: 0 }, frame: FRAME });
+    sim.runFor(6.5);
+    sim.field = {
+      id: 't', name: 'test', template: 'custom', params: {}, length: 20, width: 1, lineWidth: 0.08,
+      primitives: [{ kind: 'line', id: 'l', p0: { x: 0, y: 0 }, p1: { x: 20, y: 0 } }],
+    } as never;
+    sim.handle({ type: 'mission.plan' });
+    sim.handle({ type: 'mission.start' });
+    let worstAfter = 0;
+    let overshoot = 0;
+    for (let i = 0; i < 6000 && sim.state !== 'DONE'; i++) {
+      sim.runFor(0.01);
+      const T = sim.telemetry();
+      if (T.subState !== 'PAINT_LINE') continue;
+      const u = T.truth!.x; // frame = world here
+      const v = T.truth!.y;
+      if (u > 1.5 && u < 19) worstAfter = Math.max(worstAfter, Math.abs(v));
+      if (u > 0) overshoot = Math.max(overshoot, -v);
+    }
+    expect(sim.state).toBe('DONE');
+    expect(worstAfter).toBeLessThan(0.01);
+    expect(overshoot).toBeLessThan(0.02);
+  });
+});
+
+describe('M5 acceptance (spec ch. 19): full futsal on the true pose', () => {
+  const c = cfg();
+  const sim = runMission(c, 'futsal');
+
+  it('finishes the mission', () => {
+    expect(sim.state).toBe('DONE');
+    expect(sim.exec!.paintedLen).toBeCloseTo(sim.plan!.totalPaintLen, 0);
+  });
+  it('RMS cross-track ≤ 1 cm', () => {
+    expect(sim.metrics.sampledS).toBeGreaterThan(100);
+    expect(sim.metrics.rms).toBeLessThan(0.01);
+    expect(sim.metrics.max).toBeLessThan(0.03);
+  });
+  it('coverage ≥ 98%', () => {
+    expect(coverage(sim, c)).toBeGreaterThan(0.98);
+  });
+});
+
+describe('mission states (spec ch. 12)', () => {
+  function marking() {
+    const c = cfg();
+    const sim = new Simulator({ config: c, start: { x: -1, y: -1, theta: 0 }, frame: FRAME });
+    sim.runFor(0.6);
+    sim.handle({ type: 'field.load', template: 'futsal' });
+    sim.runFor(6);
+    sim.handle({ type: 'mission.plan' });
+    sim.handle({ type: 'mission.start' });
+    expect(sim.state).toBe('READY');
+    sim.runFor(30);
+    expect(sim.state).toBe('MARKING');
+    return sim;
+  }
+
+  it('pause stops the robot and shuts the valve; resume carries on', () => {
+    const sim = marking();
+    const before = sim.exec!.paintedLen;
+    sim.handle({ type: 'mission.pause' });
+    sim.runFor(2);
+    expect(sim.state).toBe('PAUSED');
+    expect(sim.paint.valveOpen).toBe(false);
+    expect(Math.abs(sim.telemetry().vel.v)).toBeLessThan(0.01);
+    sim.handle({ type: 'mission.resume' });
+    sim.runFor(20);
+    expect(sim.state).toBe('MARKING');
+    expect(sim.exec!.paintedLen).toBeGreaterThan(before);
+  });
+
+  it('resumes from where the spray stopped: no gap, no second coat', () => {
+    const sim = marking();
+    const c = sim.config;
+    sim.handle({ type: 'mission.pause' });
+    sim.runFor(2);
+    const T = sim.telemetry();
+    const at = { u: T.truth!.x, v: T.truth!.y, th: T.truth!.theta };
+    sim.handle({ type: 'mission.resume' });
+    sim.runFor(40);
+    const target = c.paint.wetThicknessMm;
+    // walk back along the line from where the robot stopped
+    let minT = Infinity;
+    let maxT = 0;
+    for (let d = 0.6; d >= -0.6; d -= 0.01) {
+      const th = sim.raster.at(at.u - Math.cos(at.th) * d, at.v - Math.sin(at.th) * d);
+      if (d > -0.4) minT = Math.min(minT, th);
+      if (d > 0.08) maxT = Math.max(maxT, th);
+    }
+    expect(minT).toBeGreaterThan(0.5 * target);
+    expect(maxT).toBeLessThan(1.6 * target);
+  });
+
+  it('abort returns to IDLE with the pump off', () => {
+    const sim = marking();
+    sim.handle({ type: 'mission.abort' });
+    sim.runFor(1);
+    expect(sim.state).toBe('IDLE');
+    expect(sim.paint.pumpOn).toBe(false);
+    expect(sim.paint.valveOpen).toBe(false);
+  });
+
+  it('E-STOP while marking cuts the paint and stops', () => {
+    const sim = marking();
+    sim.handle({ type: 'estop' });
+    sim.runFor(2);
+    expect(sim.state).toBe('ESTOP');
+    expect(sim.paint.valveOpen).toBe(false);
+    expect(Math.abs(sim.telemetry().vel.v)).toBeLessThan(0.01);
+  });
+
+  it('a new field drops the plan', () => {
+    const sim = new Simulator({ config: cfg(), start: { x: -1, y: -1, theta: 0 }, frame: FRAME });
+    sim.runFor(0.6);
+    sim.handle({ type: 'field.load', template: 'futsal' });
+    sim.handle({ type: 'mission.plan' });
+    expect(sim.state).toBe('PLANNED');
+    expect(sim.planMessage()!.plan).not.toBeNull();
+    sim.handle({ type: 'field.load', template: 'tennis' });
+    expect(sim.state).toBe('IDLE');
+    expect(sim.planMessage()!.plan).toBeNull();
+  });
+});

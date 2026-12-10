@@ -1,7 +1,9 @@
 import {
-  applyConfigPatch, bodyToWorld, enuToLatLon, mulberry32, worldToField,
+  applyConfigPatch, bodyToWorld, buildCustomField, buildField, enuToLatLon, fieldFrameFromAB, MissionExecutor,
+  mulberry32, planMission, worldToField, wrapAngle,
+  type FieldDef, type MissionPlan,
   type Command, type Config, type EventMsg, type FieldFrame, type GnssFix, type Pose, type Rng,
-  type PaintTiles, type RobotState, type Telemetry, type Vec2,
+  type PaintTiles, type PlanMsg, type RobotState, type Telemetry, type Vec2,
 } from '@fm/core';
 import { batteryPower, ocvFromSoc, socRate } from './battery.js';
 import {
@@ -9,7 +11,8 @@ import {
   wheelSpeedMax,
 } from './drive.js';
 import { odometryStep, rk4Pose } from './kinematics.js';
-import { lineWidth, nozzleFlow, PaintHardware } from './paint.js';
+import { lineWidth, nozzleFlow, PaintHardware, paintSpeed } from './paint.js';
+import { MarkingMetrics } from './metrics.js';
 import { PaintRaster, TILE } from './raster.js';
 
 export interface SimInit {
@@ -89,6 +92,14 @@ export class Simulator {
   private tankEmptySent = false;
   private watchdogTripped = false;
   private events: EventMsg[] = [];
+  // field, origin and mission (robot side)
+  field: FieldDef | null = null;
+  private origin: { A?: { x: number; y: number }; B?: { x: number; y: number } } = {};
+  originSet = false;
+  plan: MissionPlan | null = null;
+  private planDirty = false;
+  exec: MissionExecutor | null = null;
+  readonly metrics = new MarkingMetrics();
 
   /** Paint left in the tank (truth) [L]. */
   get tankL(): number {
@@ -101,6 +112,7 @@ export class Simulator {
     this.rng = mulberry32(this.seed);
     this.dt = 1 / init.config.sim.physicsHz;
     this.frame = init.frame ?? { A: { x: 0, y: 0 }, alpha: 0 };
+    if (init.frame) this.originSet = true;
     const start = init.start ?? DEFAULT_START;
     this.truth = { ...start };
     this.odom = { ...start };
@@ -163,6 +175,100 @@ export class Simulator {
         if (this.state === 'ESTOP' || this.state === 'FAULT' || this.state === 'DONE') {
           this.state = 'IDLE';
           this.emit('info', 'state.reset', 'Back to IDLE');
+        }
+        return;
+      case 'field.load':
+        try {
+          this.field = cmd.template === 'custom' ? null : buildField(cmd.template, cmd.params);
+          this.onFieldChange();
+        } catch {
+          this.emit('warn', 'field.rejected', 'Field could not be built');
+        }
+        return;
+      case 'field.import':
+        try {
+          this.field = cmd.format === 'json' ? buildCustomField(JSON.parse(cmd.data)) : null;
+          this.onFieldChange();
+        } catch {
+          this.emit('warn', 'field.rejected', 'Field could not be built');
+        }
+        return;
+      case 'origin.set': {
+        if (this.state !== 'IDLE' && this.state !== 'PLANNED' && this.state !== 'DONE') return;
+        const here = cmd.at ?? (() => {
+          const p = this.localize();
+          return { x: p.x, y: p.y };
+        })();
+        this.origin[cmd.point] = { x: here.x, y: here.y };
+        const { A, B } = this.origin;
+        if (A && B) {
+          const d = Math.hypot(B.x - A.x, B.y - A.y);
+          if (d < 5) {
+            this.emit('warn', 'origin.too_short', 'A and B must be at least 5 m apart');
+            return;
+          }
+          this.frame = fieldFrameFromAB(A, B);
+          this.originSet = true;
+          this.onFieldChange();
+          this.emit('info', 'origin.set', 'Field origin set from A and B');
+        } else this.emit('info', `origin.${cmd.point}`, `Point ${cmd.point} saved`);
+        return;
+      }
+      case 'mission.plan': {
+        if (!['IDLE', 'PLANNED', 'DONE'].includes(this.state)) return;
+        if (!this.field) return this.emit('warn', 'plan.no_field', 'No field loaded');
+        if (!this.originSet) return this.emit('warn', 'plan.no_origin', 'Set A and B first');
+        const c = this.config;
+        const pose = this.fieldPose();
+        const w = lineWidth(c);
+        this.plan = planMission(this.field, pose, {
+          vPaint: paintSpeed(c),
+          vTransit: c.limits.vTransitMax,
+          omegaMax: c.limits.omegaMax,
+          leadIn: c.control.leadInM,
+          turnPenaltyS: c.planner.turnPenaltyS,
+          maxIter: c.planner.twoOptMaxIter,
+          mergeTol: c.planner.mergeTolM,
+          litresPerM: w * (c.paint.wetThicknessMm / 1000) * 1000,
+          litresPerDot: nozzleFlow(c, c.pump.setPressureBar) * c.paint.dotTimeS * 1000,
+          avgPowerW: 76,
+        }, () => performance.now());
+        this.planDirty = true;
+        this.state = 'PLANNED';
+        this.emit('info', 'plan.ready', 'Mission planned');
+        return;
+      }
+      case 'mission.start':
+        if (this.state !== 'PLANNED' && this.state !== 'DONE') return;
+        if (!this.plan) return;
+        this.exec = new MissionExecutor(this.plan, () => this.config, paintSpeed(this.config));
+        this.metrics.reset();
+        this.paint.pumpOn = true;
+        this.sprayArmed = false;
+        this.state = 'READY';
+        this.emit('info', 'mission.ready', 'Pump on, waiting for pressure');
+        return;
+      case 'mission.pause':
+        if (this.state === 'MARKING' || this.state === 'READY') {
+          this.state = 'PAUSED';
+          this.paint.setValve(false, this.t);
+          this.emit('info', 'mission.paused', 'Paused');
+        }
+        return;
+      case 'mission.resume':
+        if (this.state === 'PAUSED' && this.exec) {
+          this.exec.restartItem();
+          this.state = 'READY';
+          this.emit('info', 'mission.resumed', 'Resumed');
+        }
+        return;
+      case 'mission.abort':
+        if (['PLANNED', 'READY', 'MARKING', 'PAUSED', 'DONE'].includes(this.state)) {
+          this.state = 'IDLE';
+          this.exec = null;
+          this.paint.setValve(false, this.t);
+          this.paint.pumpOn = false;
+          this.emit('info', 'mission.aborted', 'Mission aborted');
         }
         return;
       case 'config.set':
@@ -260,6 +366,7 @@ export class Simulator {
     const vol = this.paint.step(this.t, dt);
     const nozzleF = worldToField(this.frame, bodyToWorld(this.truth, c.robot.nozzleOffset));
     if (vol > 0) this.raster.stamp(this.prevNozzleF, nozzleF, lineWidth(c), vol, this.truth.theta - this.frame.alpha);
+    if (this.paint.valveOpen && this.state === 'MARKING' && this.exec) this.metrics.sample(nozzleF, this.exec.paintPath(), dt);
     this.prevNozzleF = nozzleF;
 
     // battery (spec ch. 13)
@@ -280,9 +387,69 @@ export class Simulator {
     if (this.tick % Math.max(1, Math.round(hz / c.gnss.rateHz)) === 0) this.sensorStep();
   }
 
+  /**
+   * Where the robot software thinks the nozzle is (world frame). M5 (spec ch. 19) runs the planner
+   * and controller on the true pose, as a perfect localisation sensor; M6 replaces this with the EKF.
+   */
+  private localize(): Pose {
+    return { ...this.truth };
+  }
+
+  /** Localised pose in the field frame. */
+  private fieldPose(): Pose {
+    const p = this.localize();
+    const n = bodyToWorld(p, this.config.robot.nozzleOffset);
+    const f = worldToField(this.frame, n);
+    return { x: f.x, y: f.y, theta: wrapAngle(p.theta - this.frame.alpha) };
+  }
+
+  private onFieldChange(): void {
+    if (this.state === 'PLANNED') this.state = 'IDLE';
+    this.plan = null;
+    this.planDirty = true;
+  }
+
   /** Robot software at the control rate: shape the joystick command and send wheel targets. */
   private controlStep(dtc: number): void {
     const c = this.config;
+    if (this.state === 'READY' && this.pressureMeas >= 0.8 * c.pump.setPressureBar) {
+      this.state = 'MARKING';
+      this.emit('info', 'mission.marking', 'Marking');
+    }
+    if (this.state === 'MARKING' && this.exec) {
+      const fp = this.fieldPose();
+      const act = this.exec.step(
+        {
+          t: this.t,
+          pose: fp,
+          v: this.odomVel.v,
+          omega: this.odomVel.omega,
+          fix: this.gnss.fix,
+          hAcc: this.gnss.fix === 2 ? c.gnss.sigmaFixed : c.gnss.sigmaFloat,
+          pressureBar: this.pressureMeas,
+        },
+        dtc,
+      );
+      this.shaped = { v: rampTo(this.shaped.v, act.v, c.limits.aMax * dtc * 2), omega: act.omega };
+      const w = wheelsFromTwist(this.shaped.v, this.shaped.omega, c.robot.trackWidth);
+      const vMax = wheelSpeedMax(c);
+      const over = Math.max(Math.abs(w.vL), Math.abs(w.vR)) - vMax;
+      // a wheel at its limit: slow down, keep ω, stay on the line (spec ch. 11.2)
+      const v = over > 0 ? this.shaped.v - Math.sign(this.shaped.v) * over : this.shaped.v;
+      const w2 = wheelsFromTwist(v, this.shaped.omega, c.robot.trackWidth);
+      this.wheelCmd = { L: w2.vL, R: w2.vR };
+      this.paint.setValve(act.valve, this.t);
+      if (this.exec.done) {
+        this.state = 'DONE';
+        this.paint.setValve(false, this.t);
+        this.paint.pumpOn = false;
+        this.emit('info', 'mission.done', 'All lines marked');
+      }
+      return;
+    }
+    if (this.state === 'PAUSED' || this.state === 'READY' || this.state === 'PLANNED' || this.state === 'DONE') {
+      this.paint.setValve(false, this.t);
+    }
     const target = this.state === 'IDLE' ? this.teleop : { v: 0, omega: 0 };
     if (this.state === 'ESTOP') {
       this.shaped = { v: 0, omega: 0 };
@@ -297,7 +464,7 @@ export class Simulator {
     const vMax = wheelSpeedMax(c);
     const k = Math.max(1, Math.abs(w.vL) / vMax, Math.abs(w.vR) / vMax);
     this.wheelCmd = { L: w.vL / k, R: w.vR / k };
-    this.paintControl(dtc);
+    if (this.state === 'IDLE') this.paintControl(dtc);
   }
 
   /**
@@ -386,6 +553,18 @@ export class Simulator {
       type: 'telemetry',
       t: this.t,
       state: this.state,
+      subState: this.state === 'MARKING' && this.exec ? this.exec.sub : undefined,
+      mission: this.exec && ['READY', 'MARKING', 'PAUSED', 'DONE'].includes(this.state)
+        ? {
+            itemIndex: Math.min(this.exec.index, this.exec.plan.items.length - 1),
+            itemCount: this.exec.plan.items.length,
+            progress: this.exec.progress,
+            crossTrack: this.exec.crossTrack,
+            paintedLen: this.exec.paintedLen,
+            etaS: this.exec.etaS,
+          }
+        : undefined,
+      frame: { A: { ...this.frame.A }, alpha: this.frame.alpha, set: this.originSet },
       pose: { x: nozzle.x, y: nozzle.y, theta: this.odom.theta, u: f.x, v: f.y },
       vel: { ...this.odomVel },
       gnss: { fix: this.gnss.fix, hAcc, numSV: this.gnss.numSV, lat: this.gnss.fix ? ll.lat : 0, lon: this.gnss.fix ? ll.lon : 0 },
@@ -399,6 +578,13 @@ export class Simulator {
       battery: { volt: this.voltMeas, soc: this.soc, powerW: this.powerW },
       truth: { ...this.truth },
     };
+  }
+
+  /** The plan, once after each change (null when nothing new). */
+  planMessage(): PlanMsg | null {
+    if (!this.planDirty) return null;
+    this.planDirty = false;
+    return { type: 'plan', t: this.t, plan: this.plan };
   }
 
   /** Raster tiles changed since the last call, or null. */

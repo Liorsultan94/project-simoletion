@@ -1,0 +1,269 @@
+import { wrapAngle } from '../math/angles.js';
+import type { Vec2 } from '../math/vec2.js';
+import type { Pose } from '../geo/frames.js';
+import type { Config } from '../config/schema.js';
+import type { GnssFix } from '../protocol/messages.js';
+import { lineSeg, Path } from '../planner/path.js';
+import type { MissionPlan, PlanItem } from '../planner/plan.js';
+
+/** What the robot software knows each control tick (field frame). */
+export interface Sense {
+  t: number;
+  pose: Pose;
+  v: number;
+  omega: number;
+  fix: GnssFix;
+  hAcc: number;
+  pressureBar: number;
+}
+
+export interface Act {
+  v: number;
+  omega: number;
+  valve: boolean;
+}
+
+export type MissionSub = 'TRANSIT' | 'ALIGN' | 'PAINT_LINE' | 'PAINT_ARC' | 'PAINT_DOT' | 'NEXT_ITEM';
+
+/** Kanayama tracking law (spec ch. 11.2). Errors in the robot frame. */
+export function kanayama(
+  pose: Pose,
+  ref: { p: Vec2; theta: number; kappa: number },
+  vr: number,
+  g: { kx: number; ky: number; ktheta: number },
+): { v: number; omega: number; ex: number; ey: number; eth: number } {
+  const dx = ref.p.x - pose.x;
+  const dy = ref.p.y - pose.y;
+  const c = Math.cos(pose.theta);
+  const s = Math.sin(pose.theta);
+  const ex = c * dx + s * dy;
+  const ey = -s * dx + c * dy;
+  const eth = wrapAngle(ref.theta - pose.theta);
+  const v = vr * Math.cos(eth) + g.kx * ex;
+  const omega = ref.kappa * vr + vr * (g.ky * ey + g.ktheta * Math.sin(eth));
+  return { v, omega, ex, ey, eth };
+}
+
+/** Turn in place (spec ch. 11.3): ω = sat(ka·eθ, ωmax). */
+export function alignStep(eth: number, ka: number, omegaMax: number): number {
+  return Math.max(-omegaMax, Math.min(omegaMax, ka * eth));
+}
+
+type Phase =
+  | { kind: 'turn'; target: number; next: Phase }
+  | { kind: 'transit'; path: Path; s: number; then?: Phase }
+  /** s0: where this pass starts on the path; sOn: valve on from here; sItem: where the item starts (accounting). */
+  | { kind: 'paint'; path: Path; s: number; s0: number; sOn: number; sOff: number; sItem: number; vItem: number; sprayedTo: number }
+  | { kind: 'dot'; until: number; opened: boolean }
+  /** placeholder resolved on the next step into turn → transit → turn → paint */
+  | { kind: 'resume'; target: Vec2; heading: number; next: Phase };
+
+/**
+ * Runs a mission plan (spec ch. 10–12, MARKING sub-states): for each item TRANSIT (turn to face,
+ * drive straight to the lead-in), ALIGN, PAINT along lead-in + item + lead-out with a trapezoidal
+ * speed profile and the spray gated per ch. 11.4; dots stop and open the valve for t_dot.
+ * Pure robot software: it sees only `Sense`.
+ */
+export class MissionExecutor {
+  index = 0;
+  sub: MissionSub = 'NEXT_ITEM';
+  crossTrack = 0;
+  paintedLen = 0;
+  done = false;
+  private phase: Phase | null = null;
+  private doneLen = 0;
+  private stillSince: number | null = null;
+
+  constructor(
+    readonly plan: MissionPlan,
+    private readonly cfg: () => Config,
+    private readonly vPaint: number,
+  ) {}
+
+  get item(): PlanItem | undefined {
+    return this.plan.items[this.index];
+  }
+
+  get progress(): number {
+    return this.plan.totalPaintLen > 0 ? Math.min(1, this.paintedLen / this.plan.totalPaintLen) : this.done ? 1 : 0;
+  }
+
+  get etaS(): number {
+    return Math.max(0, this.plan.estTimeS * (1 - this.progress));
+  }
+
+  /** Restart the current item from its transit (after a pause). */
+  /**
+   * After a pause: carry on painting from where the spray stopped. The robot drives back to a
+   * lead-in before that point, aligns and opens the valve there again (a small overlap), so the line
+   * is neither doubled nor gapped. Other phases simply start again.
+   */
+  restartItem(): void {
+    const ph = this.phase;
+    if (ph?.kind === 'turn' && ph.next.kind === 'paint' && ph.next.sprayedTo > ph.next.sItem) {
+      this.phase = ph.next;
+      return this.restartItem();
+    }
+    if (ph?.kind !== 'paint' || ph.sprayedTo <= ph.sItem) {
+      this.phase = null;
+      this.paintedLen = this.doneLen;
+      return;
+    }
+    const c = this.cfg();
+    const sOn = Math.max(ph.sItem, ph.sprayedTo - 0.01);
+    const s0 = Math.max(0, sOn - c.control.leadInM);
+    const target = ph.path.at(s0);
+    const paint: Phase = { ...ph, s: s0, s0, sOn, sprayedTo: sOn };
+    this.phase = { kind: 'resume', target: target.p, heading: target.theta, next: paint };
+  }
+
+  step(x: Sense, dt: number): Act {
+    const c = this.cfg();
+    const stop: Act = { v: 0, omega: 0, valve: false };
+    if (this.done) return stop;
+    if (!this.phase) {
+      const it = this.item;
+      if (!it) {
+        this.done = true;
+        this.sub = 'NEXT_ITEM';
+        return stop;
+      }
+      this.phase = this.startItem(it, x.pose);
+    }
+    if (this.phase.kind === 'resume') {
+      const r = this.phase;
+      const d = Math.hypot(r.target.x - x.pose.x, r.target.y - x.pose.y);
+      const align: Phase = { kind: 'turn', target: r.heading, next: r.next };
+      if (d < 0.01) this.phase = align;
+      else {
+        const dir = Math.atan2(r.target.y - x.pose.y, r.target.x - x.pose.x);
+        // short way back: reverse is not used (spec: forward only), so turn round and drive
+        const path = new Path([lineSeg({ x: x.pose.x, y: x.pose.y }, r.target)]);
+        this.phase = { kind: 'turn', target: dir, next: { kind: 'transit', path, s: 0, then: align } };
+      }
+    }
+    const ph = this.phase;
+    const lim = c.limits;
+
+    if (ph.kind === 'turn') {
+      this.sub = ph.next.kind === 'paint' ? 'ALIGN' : 'TRANSIT';
+      const eth = wrapAngle(ph.target - x.pose.theta);
+      const tol = (c.control.alignTolDeg * Math.PI) / 180;
+      if (Math.abs(eth) < tol && Math.abs(x.omega) < 0.02) {
+        this.phase = ph.next;
+        return stop;
+      }
+      return { v: 0, omega: alignStep(eth, c.control.kAlign, lim.omegaMax), valve: false };
+    }
+
+    if (ph.kind === 'dot') {
+      this.sub = 'PAINT_DOT';
+      if (!ph.opened) {
+        ph.opened = true;
+        ph.until = x.t + c.valve.openDelayS + c.paint.dotTimeS;
+      }
+      if (x.t >= ph.until) {
+        this.finishItem(0);
+        return stop;
+      }
+      return { v: 0, omega: 0, valve: true };
+    }
+
+    // follow a path (transit or paint)
+    const path = ph.path;
+    ph.s = path.project(x.pose, Math.max(0, ph.s - 0.3), Math.min(path.length, ph.s + 0.5));
+    const ref = path.at(ph.s);
+    const left = path.length - ph.s;
+    const vTop = ph.kind === 'paint' ? ph.vItem : lim.vTransitMax;
+    const s0 = ph.kind === 'paint' ? ph.s0 : 0;
+    const vr = Math.max(0, Math.min(vTop, 0.06 + Math.sqrt(2 * lim.aMax * Math.max(0, ph.s - s0)), Math.sqrt(2 * lim.aMax * Math.max(0, left))));
+    const k = kanayama(x.pose, ref, Math.max(vr, left > 0.004 ? 0.03 : 0), c.control);
+    this.crossTrack = ph.kind === 'paint' ? k.ey : 0;
+    const omega = Math.max(-lim.omegaMax, Math.min(lim.omegaMax, k.omega));
+
+    const arrived = left < 0.004 || (left < 0.03 && k.ex < 0);
+    if (arrived) {
+      // settle, then move on
+      this.stillSince ??= x.t;
+      if (Math.abs(x.v) < 0.02 || x.t - this.stillSince > 1) {
+        this.stillSince = null;
+        if (ph.kind === 'transit') this.phase = ph.then ?? this.afterTransit(this.item!, x.pose);
+        else this.finishItem(this.item!.length);
+      }
+      return stop;
+    }
+    this.stillSince = null;
+
+    if (ph.kind === 'transit') {
+      this.sub = 'TRANSIT';
+      return { v: Math.max(0, k.v), omega, valve: false };
+    }
+
+    // paint: spray gating (spec ch. 11.4, decision 1)
+    this.sub = path.at(ph.s).kappa !== 0 ? 'PAINT_ARC' : 'PAINT_LINE';
+    const sOn = ph.sOn - x.v * c.valve.openDelayS;
+    const sOff = ph.sOff - x.v * c.valve.closeDelayS;
+    const ok =
+      x.fix === 2 &&
+      x.hAcc <= 0.03 &&
+      Math.abs(k.ey) <= c.control.maxCrossTrackSpray &&
+      x.v >= c.control.minSpraySpeedFraction * ph.vItem &&
+      x.pressureBar >= 0.8 * c.pump.setPressureBar;
+    const valve = ok && ph.s >= sOn && ph.s < sOff;
+    // paint lands until the valve has shut: count the close delay in
+    if (valve) ph.sprayedTo = Math.max(ph.sprayedTo, Math.min(ph.sOff, ph.s + x.v * c.valve.closeDelayS));
+    this.paintedLen = this.doneLen + Math.max(0, Math.min(ph.sOff, ph.s) - ph.sItem);
+    return { v: Math.max(0, k.v), omega, valve };
+  }
+
+  /** The painted part (item segments only) of the item being painted, for metrics. */
+  paintPath(): Path | null {
+    const it = this.item;
+    if (!it || it.kind === 'dot' || it.segs.length === 0 || this.phase?.kind !== 'paint') return null;
+    if (this.cachedFor !== it) {
+      this.cachedFor = it;
+      this.cachedPath = new Path(it.segs);
+    }
+    return this.cachedPath;
+  }
+  private cachedFor: PlanItem | null = null;
+  private cachedPath: Path | null = null;
+
+  private finishItem(len: number): void {
+    this.doneLen += len;
+    this.paintedLen = this.doneLen;
+    this.index++;
+    this.phase = null;
+    this.sub = 'NEXT_ITEM';
+    if (this.index >= this.plan.items.length) this.done = true;
+  }
+
+  private startItem(it: PlanItem, pose: Pose): Phase {
+    const target = it.kind === 'dot' ? it.dot! : it.leadIn;
+    const d = Math.hypot(target.x - pose.x, target.y - pose.y);
+    if (d < 0.03) return this.afterTransit(it, pose);
+    const path = new Path([lineSeg({ x: pose.x, y: pose.y }, target)]);
+    const dir = Math.atan2(target.y - pose.y, target.x - pose.x);
+    return { kind: 'turn', target: dir, next: { kind: 'transit', path, s: 0 } };
+  }
+
+  private afterTransit(it: PlanItem, _pose: Pose): Phase {
+    if (it.kind === 'dot') return { kind: 'dot', until: Infinity, opened: false };
+    const c = this.cfg();
+    const lead = c.control.leadInM;
+    const first = new Path(it.segs);
+    const st = first.start;
+    const en = first.end;
+    const path = new Path([
+      lineSeg(it.leadIn, st.p),
+      ...it.segs,
+      lineSeg(en.p, it.leadOut),
+    ]);
+    const vItem = Math.min(this.vPaint, it.vPaint || this.vPaint);
+    return {
+      kind: 'turn',
+      target: st.theta,
+      next: { kind: 'paint', path, s: 0, s0: 0, sOn: lead, sOff: lead + it.length, sItem: lead, vItem, sprayedTo: lead },
+    };
+  }
+}

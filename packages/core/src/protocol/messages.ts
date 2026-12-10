@@ -1,3 +1,4 @@
+import type { MissionPlan } from '../planner/plan.js';
 import type { Config, DeepPartial } from '../config/schema.js';
 import type { RobotState } from './version.js';
 
@@ -24,7 +25,7 @@ export type Command =
   | { type: 'hello'; client: string; protocol: 1 }
   | { type: 'heartbeat' }
   | { type: 'teleop'; v: number; omega: number }
-  | { type: 'origin.set'; point: 'A' | 'B' }
+  | { type: 'origin.set'; point: 'A' | 'B'; /** SIMULATION ONLY: quick set-up at a world point. */ at?: { x: number; y: number } }
   | { type: 'field.load'; template: FieldTemplateId; params: Record<string, number> }
   | { type: 'field.import'; format: 'json' | 'dxf'; data: string }
   | { type: 'mission.plan' }
@@ -61,6 +62,8 @@ export interface Telemetry {
     itemIndex: number; itemCount: number; progress: number;
     crossTrack: number; paintedLen: number; etaS: number;
   };
+  /** Field frame in use (A in world, α of AB); set = from a surveyed A/B. */
+  frame?: { A: { x: number; y: number }; alpha: number; set: boolean };
   /** SIMULATION ONLY. */
   truth?: { x: number; y: number; theta: number };
 }
@@ -88,5 +91,12 @@ export interface PaintTiles {
   tiles: { tx: number; ty: number; data: Float32Array }[];
 }
 
-export type RobotMessage = Telemetry | EventMsg | PaintTiles;
+/** The mission plan (spec ch. 10), sent once after each change; null = no plan. */
+export interface PlanMsg {
+  type: 'plan';
+  t: number;
+  plan: MissionPlan | null;
+}
+
+export type RobotMessage = Telemetry | EventMsg | PaintTiles | PlanMsg;
 export type RobotMessageType = RobotMessage['type'];
