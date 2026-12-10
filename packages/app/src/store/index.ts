@@ -75,6 +75,8 @@ interface AppState {
   /** Start the in-browser simulator (spec ch. 2) and stream its telemetry into the store. */
   connectSim(): void;
   disconnect(): void;
+  /** The ready-made scenario being played (Sim panel), if any. */
+  scenario: string | null;
   /** Faults injected into the simulator (Sim panel). */
   faultsOn: FaultId[];
   toggleFault(f: FaultId): void;
@@ -265,6 +267,7 @@ export const useApp = create<AppState>((set, get) => ({
   },
   plan: null,
   results: null,
+  scenario: null,
   faultsOn: [],
   toggleFault: (f) => {
     const on = !get().faultsOn.includes(f);

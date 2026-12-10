@@ -61,3 +61,14 @@ test('M7: RTK loss during marking → FAULT; resume once RTK is back', async ({ 
   await act.click();
   await expect(act).toContainText('השהיה', { timeout: 15_000 });
 });
+
+test('M7: a ready-made scenario sets up, plans and starts by itself', async ({ page }) => {
+  test.setTimeout(60_000);
+  await page.goto('/#sim');
+  const run = page.getByTestId('scn-straight');
+  await run.scrollIntoViewIfNeeded();
+  await run.click();
+  await expect(run).toContainText('רץ', { timeout: 3_000 });
+  await page.goto('/#map');
+  await expect(page.getByTestId('main-action')).toContainText('השהיה', { timeout: 20_000 });
+});

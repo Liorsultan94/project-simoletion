@@ -530,5 +530,7 @@
   "event.warn.battery_low": "סוללה חלשה (20%)",
   "event.resume.blocked": "אי אפשר להמשיך: התקלה עדיין קיימת",
   "event.sim.fault.on": "תקלה הוזרקה",
-  "event.sim.fault.off": "תקלה בוטלה"
+  "event.sim.fault.off": "תקלה בוטלה",
+  "sim.scn.run": "הרצה",
+  "sim.scn.running": "רץ…"
 }

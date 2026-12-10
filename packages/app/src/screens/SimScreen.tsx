@@ -3,11 +3,11 @@ import { useApp } from '../store';
 import { t, tk } from '../i18n';
 import { Icon } from '../components/Icon';
 import { Soon } from '../components/Soon';
+import { runScenario, SCENARIOS } from '../store/scenarios';
 
 /** Faults the simulator can inject today. */
 const LIVE_FAULTS = new Set<FaultId>(['rtk_float', 'rtk_lost', 'rtk_jump', 'imu_bias', 'nozzle_clog', 'low_battery', 'obstacle', 'link_drop']);
 const SCALE_STEPS = [0.25, 0.5, 1, 2, 5, 10, 20];
-const SCENARIOS = ['normal', 'straight', 'circle', 'rtkLoss', 'cornerSlip', 'clog', 'battery'] as const;
 
 export function SimScreen() {
   const sim = useApp((s) => s.config.sim);
@@ -19,6 +19,7 @@ export function SimScreen() {
   const simT = useApp((s) => s.telemetry?.t ?? 0);
   const quick = useApp((s) => s.quickOrigin);
   const faults = useApp((s) => s.faultsOn);
+  const scenario = useApp((s) => s.scenario);
   const toggleFault = useApp((s) => s.toggleFault);
   const canQuick = useApp((s) => s.telemetry?.state === 'IDLE' && s.telemetry.gnss.fix === 2 && !s.telemetry.frame?.set);
   const mm = Math.floor(simT / 60);
@@ -133,12 +134,19 @@ export function SimScreen() {
         </section>
         <section className="card">
           <h2>
-            <Icon name="layers" width={18} height={18} /> {t('sim.scenarios')} <Soon m="M7" />
+            <Icon name="layers" width={18} height={18} /> {t('sim.scenarios')}
           </h2>
-          {SCENARIOS.map((s, i) => (
-            <div key={s} className="scn">
+          {SCENARIOS.map((sc, i) => (
+            <div key={sc.id} className={`scn ${scenario === sc.id ? 'on' : ''}`}>
               <span className="n num">{i + 1}</span>
-              {tk(`sim.scn.${s}`)}
+              <span className="grow">{tk(`sim.scn.${sc.id}`)}</span>
+              {sc.live ? (
+                <button type="button" className="btn sm" disabled={!connected} onClick={() => runScenario(sc)} data-testid={`scn-${sc.id}`}>
+                  <Icon name="play" /> {scenario === sc.id ? t('sim.scn.running') : t('sim.scn.run')}
+                </button>
+              ) : (
+                <Soon m="M8" />
+              )}
             </div>
           ))}
         </section>
