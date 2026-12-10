@@ -225,6 +225,9 @@ export const useApp = create<AppState>((set, get) => ({
         const prev = get().telemetry;
         let trail = get().trail;
         if (prev && tel.t < prev.t) trail = [];
+        // the scan draws its own edge line; the driven path starts afresh for the scan and the mission
+        const ps = prev?.state;
+        if (ps && ps !== tel.state && (ps === 'SCANNING' || tel.state === 'SCANNING' || (ps === 'READY' && tel.state === 'MARKING'))) trail = [];
         const last = trail[trail.length - 1];
         if (!last || Math.hypot(tel.pose.x - last.x, tel.pose.y - last.y) > 0.02) {
           trail = [...trail.slice(trail.length >= TRAIL_MAX ? 1 : 0), { x: tel.pose.x, y: tel.pose.y }];

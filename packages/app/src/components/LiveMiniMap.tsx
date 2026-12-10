@@ -70,6 +70,7 @@ export function LiveMiniMap({ initialMode = 'follow' }: { initialMode?: 'follow'
           state: tel?.state ?? null,
           tank: tel ? tel.paint.tankL / config.paint.tankVolumeL : 1,
         },
+        guide: true,
         layers: { grass: true, preview: true, plan: false, furniture: true, robot: true, truth: false, path: true, paint: true },
       },
       { lighting: false },

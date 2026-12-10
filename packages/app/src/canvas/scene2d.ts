@@ -42,7 +42,12 @@ export interface Scene {
   look: RobotLook;
   layers: Layers;
   /** Site scan: edge points found so far and the measured area (world, decision 30). */
-  scan?: { boundary: ReadonlyArray<Vec2>; site: SiteRect | null; active: boolean } | null;
+  scan?: { boundary: ReadonlyArray<Vec2>; site: SiteRect | null; active: boolean; sensor?: Vec2 | null } | null;
+  /**
+   * Live map: the field's lines are shown as dashed yellow layout guides, and white only where the
+   * robot has actually sprayed (the paint layer), not as a finished preview.
+   */
+  guide?: boolean;
 }
 
 /** Direction and length of a shadow cast by 1 m of height (sun in the south-west, ~50° up). */
@@ -524,8 +529,13 @@ export function renderScene(ctx: CanvasRenderingContext2D, cam: Camera, vp: View
     ctx.fillRect(0, 0, vp.w * vp.dpr, vp.h * vp.dpr);
   }
   applyWorldTransform(ctx, cam, vp.w, vp.h, vp.dpr);
+  const trailOn = scene.layers.path && scene.trail && scene.trail.length > 1;
+  // live map: the driven path sits under the guides and the paint, so the sprayed lines read as white
+  if (scene.guide && trailOn) drawTrail(ctx, cam, scene.trail!, 0.45);
   if (scene.field) {
-    if (scene.layers.preview) {
+    if (scene.guide) {
+      if (scene.layers.preview || scene.layers.plan) drawLines(ctx, cam, scene, 'plan');
+    } else if (scene.layers.preview) {
       // once there is a plan, the preview fades so the sprayed paint stands out against it
       const fade = scene.plan && scene.layers.paint;
       if (fade) ctx.globalAlpha = 0.38;
@@ -535,13 +545,17 @@ export function renderScene(ctx: CanvasRenderingContext2D, cam: Camera, vp: View
     if (scene.layers.furniture) drawFurniture(ctx, cam, scene);
     if (scene.layers.plan) {
       if (scene.plan && scene.plan.items.length) drawRoute(ctx, cam, scene, scene.plan, scene.planIndex ?? -1);
-      else drawLines(ctx, cam, scene, 'plan');
+      else if (!scene.guide) drawLines(ctx, cam, scene, 'plan');
     }
     if (scene.highlight?.size) drawHighlight(ctx, cam, scene);
   }
   if (scene.scan) drawScan(ctx, cam, scene.scan, !scene.field);
-  if (scene.layers.path && scene.trail && scene.trail.length > 1) drawTrail(ctx, cam, scene.trail);
-  if (scene.layers.paint && scene.paint && scene.paint.tiles.size) drawPaint(ctx, scene.frame, scene.paint);
+  if (!scene.guide && trailOn) drawTrail(ctx, cam, scene.trail!);
+  if (scene.layers.paint && scene.paint && scene.paint.tiles.size) {
+    // zoomed out, a 10 cm line is thinner than the guide under it: spread it to ~3 px so it covers
+    const lwPx = (scene.field?.lineWidth ?? 0.1) * cam.scale;
+    drawPaint(ctx, scene.frame, scene.paint, lwPx < 3 ? (3 - lwPx) / 2 / cam.scale : 0);
+  }
   if (scene.layers.grass && opts.lighting !== false) drawLight(ctx, vp);
   if (scene.layers.truth && scene.truth) drawRobot(ctx, cam, vp, scene.truth, scene.look, { ghost: true });
   if (scene.layers.robot && scene.robot && scene.sigma && 2 * scene.sigma * cam.scale > 4) {
@@ -631,18 +645,21 @@ function drawRoute(ctx: CanvasRenderingContext2D, cam: Camera, scene: Scene, pla
 }
 
 /** Sprayed paint tiles, placed in the field frame (A, α). */
-function drawPaint(ctx: CanvasRenderingContext2D, frame: FieldFrame, layer: PaintLayer): void {
+function drawPaint(ctx: CanvasRenderingContext2D, frame: FieldFrame, layer: PaintLayer, spread = 0): void {
   const size = layer.tile * layer.cell;
   ctx.save();
   ctx.translate(frame.A.x, frame.A.y);
   ctx.rotate(frame.alpha);
   ctx.imageSmoothingEnabled = true;
-  for (const t of layer.tiles.values()) ctx.drawImage(t.canvas, t.tx * size, t.ty * size, size, size);
+  const offs = spread > 0 ? [[0, 0], [spread, 0], [-spread, 0], [0, spread], [0, -spread]] : [[0, 0]];
+  for (const [dx, dy] of offs) {
+    for (const t of layer.tiles.values()) ctx.drawImage(t.canvas, t.tx * size + dx!, t.ty * size + dy!, size, size);
+  }
   ctx.restore();
 }
 
 /** The driven path: a soft dark under-stroke and an orange line, constant width on screen. */
-function drawTrail(ctx: CanvasRenderingContext2D, cam: Camera, pts: ReadonlyArray<Vec2>): void {
+function drawTrail(ctx: CanvasRenderingContext2D, cam: Camera, pts: ReadonlyArray<Vec2>, alpha = 0.95): void {
   const px = 1 / cam.scale;
   ctx.save();
   ctx.lineJoin = 'round';
@@ -651,8 +668,8 @@ function drawTrail(ctx: CanvasRenderingContext2D, cam: Camera, pts: ReadonlyArra
   ctx.moveTo(pts[0]!.x, pts[0]!.y);
   for (let i = 1; i < pts.length; i++) ctx.lineTo(pts[i]!.x, pts[i]!.y);
   ctx.setLineDash([6 * px, 5 * px]);
-  ctx.strokeStyle = 'rgba(245, 158, 11, 0.95)';
-  ctx.lineWidth = 2 * px;
+  ctx.strokeStyle = `rgba(245, 158, 11, ${alpha})`;
+  ctx.lineWidth = (alpha < 0.9 ? 1.4 : 2) * px;
   ctx.stroke();
   ctx.restore();
 }
@@ -700,12 +717,39 @@ function drawScan(ctx: CanvasRenderingContext2D, cam: Camera, scan: NonNullable<
     }
   }
   if (scan.active || !scan.site) {
-    ctx.fillStyle = 'rgba(250, 204, 21, 0.95)';
-    const r = Math.max(0.06, 2.2 * px);
-    for (const p of scan.boundary) {
+    // the edge as it is found: a yellow line that grows behind the side sensor
+    const pts = scan.boundary;
+    const gap = 4; // m: no line across a jump (corner turn, a lap seam)
+    ctx.lineJoin = 'round';
+    ctx.lineCap = 'round';
+    ctx.beginPath();
+    for (let i = 0; i < pts.length; i++) {
+      const p = pts[i]!;
+      const q = pts[i - 1];
+      if (q && Math.hypot(p.x - q.x, p.y - q.y) < gap) ctx.lineTo(p.x, p.y);
+      else ctx.moveTo(p.x, p.y);
+    }
+    const last = pts[pts.length - 1];
+    if (scan.active && last && scan.sensor && Math.hypot(scan.sensor.x - last.x, scan.sensor.y - last.y) < gap) {
+      ctx.lineTo(scan.sensor.x, scan.sensor.y);
+    }
+    ctx.strokeStyle = 'rgba(16, 24, 40, 0.45)';
+    ctx.lineWidth = 5 * px;
+    ctx.stroke();
+    ctx.strokeStyle = 'rgba(250, 204, 21, 0.98)';
+    ctx.lineWidth = 2.6 * px;
+    ctx.setLineDash([9 * px, 6 * px]);
+    ctx.stroke();
+    ctx.setLineDash([]);
+    if (scan.active && scan.sensor) {
+      // the side sensor reading the edge right now
       ctx.beginPath();
-      ctx.arc(p.x, p.y, r, 0, Math.PI * 2);
+      ctx.arc(scan.sensor.x, scan.sensor.y, Math.max(0.08, 4 * px), 0, Math.PI * 2);
+      ctx.fillStyle = 'rgba(250, 204, 21, 1)';
       ctx.fill();
+      ctx.strokeStyle = 'rgba(16, 24, 40, 0.8)';
+      ctx.lineWidth = 1.2 * px;
+      ctx.stroke();
     }
   }
   ctx.restore();
