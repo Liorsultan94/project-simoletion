@@ -20,6 +20,9 @@ interface Props {
   truth?: Pose | null;
   look: RobotLook;
   layers: Layers;
+  /** Live map: dashed guides and the sprayed paint (bumped by paintVersion). */
+  live?: boolean;
+  paintVersion?: number;
   /** The view could not run: show the 2D map instead. */
   onFail?: () => void;
 }
@@ -32,7 +35,7 @@ const PRESETS: { key: CamPreset; icon: IconName }[] = [
 ];
 
 /** 3D stadium view of the map (decision 14). Loaded lazily: three.js is only fetched when this view is opened. */
-export default function Stadium3D({ field, frame, pose, truth = null, look, layers, onFail }: Props) {
+export default function Stadium3D({ field, frame, pose, truth = null, look, layers, live = false, paintVersion = 0, onFail }: Props) {
   const hostRef = useRef<HTMLDivElement>(null);
   const engineRef = useRef<StadiumEngine | null>(null);
   const [preset, setPreset] = useState<CamPreset | null>('broadcast');
@@ -82,11 +85,12 @@ export default function Stadium3D({ field, frame, pose, truth = null, look, laye
   const geoKey = JSON.stringify(look.geo);
   useEffect(() => {
     try {
+      if (engineRef.current) engineRef.current.live = live;
       engineRef.current?.setField(field, frame, layers, look);
     } catch {
       setFailed(true);
     }
-  }, [field, frame, layers.grass, layers.preview, layers.plan, layers.furniture, geoKey]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [field, frame, layers.grass, layers.preview, layers.plan, layers.furniture, layers.paint, live, geoKey]); // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => {
     try {
@@ -95,6 +99,14 @@ export default function Stadium3D({ field, frame, pose, truth = null, look, laye
       setFailed(true);
     }
   }, [pose.x, pose.y, pose.theta, look.state, look.tank, geoKey, layers.robot, layers.truth, truth?.x, truth?.y, truth?.theta]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  useEffect(() => {
+    try {
+      engineRef.current?.updatePaint();
+    } catch {
+      setFailed(true);
+    }
+  }, [paintVersion]);
 
   const choose = (p: CamPreset) => {
     setPreset(p);

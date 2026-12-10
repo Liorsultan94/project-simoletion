@@ -784,3 +784,55 @@ button.fault.on { border-color: var(--red, #dc2626); background: color-mix(in sr
 button.fault.on .switch { background: var(--red, #dc2626); border-color: var(--red, #dc2626); }
 button.fault.on .switch::after { inset-inline-start: auto; inset-inline-end: 2px; background: #fff; }
 .seg.speed button { padding: 0 9px; }
+
+/* ---------------------------------------------------------------- first-run tour */
+.coach-ring {
+  position: fixed;
+  z-index: 60;
+  border-radius: 16px;
+  border: 2px solid #facc15;
+  box-shadow: 0 0 0 4px rgb(250 204 21 / 0.25);
+  pointer-events: none;
+  animation: coach-pulse 1.6s ease-in-out infinite;
+}
+@keyframes coach-pulse {
+  50% { box-shadow: 0 0 0 9px rgb(250 204 21 / 0.08); }
+}
+.coach {
+  position: fixed;
+  z-index: 61;
+  background: #101828;
+  color: #fff;
+  border-radius: 14px;
+  padding: 14px 16px 12px;
+  box-shadow: 0 18px 40px -12px rgb(0 0 0 / 0.55);
+  font-size: 14px;
+  line-height: 1.5;
+}
+.coach::before {
+  content: '';
+  position: absolute;
+  left: calc(var(--ax) - 8px);
+  width: 16px;
+  height: 16px;
+  background: #101828;
+  transform: rotate(45deg);
+  display: none;
+}
+.coach.up::before { top: -7px; display: block; }
+.coach.down::before { bottom: -7px; display: block; }
+.coach-head { display: flex; align-items: center; gap: 10px; margin-bottom: 4px; }
+.coach-head h3 { margin: 0; font-size: 16px; }
+.coach-step {
+  background: #facc15;
+  color: #101828;
+  font-weight: 700;
+  font-size: 12px;
+  border-radius: 999px;
+  padding: 1px 8px;
+}
+.coach p { margin: 0 0 12px; color: #d6dde8; }
+.coach-actions { display: flex; gap: 8px; justify-content: flex-start; }
+.coach-actions .btn.ghost { color: #aab4c3; border-color: transparent; margin-inline-end: auto; }
+.coach-actions .btn:not(.primary):not(.ghost) { background: #1f2a3d; color: #fff; border-color: #2c3a52; }
+.tour-card p { margin: 0 0 10px; }

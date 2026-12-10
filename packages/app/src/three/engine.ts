@@ -11,6 +11,11 @@ import type { Layers } from '../canvas/scene2d';
 import { stateColor, type RobotLook } from '../canvas/robot2d';
 import { bakeField } from './bake';
 import { buildLines, type Lines3D } from './lines3d';
+import { Paint3D } from './paint3d';
+
+/** Least time between two uploads of the sprayed-paint texture [ms]. */
+const PAINT_UPLOAD_MS = 600;
+import { paintLayer } from '../canvas/paintLayer';
 import { runOff } from '../canvas/scene2d';
 import { buildFurniture, disposeGroup } from './furniture3d';
 import { buildGround, buildSurroundings, createSky, SUN_DIR, type Ground, type Surroundings } from './environment';
@@ -45,6 +50,11 @@ export class StadiumEngine {
   private ground: Ground | null = null;
   private furniture: THREE.Group | null = null;
   private lines: Lines3D | null = null;
+  private paint: Paint3D | null = null;
+  private paintAt = 0;
+  private paintTimer = 0;
+  /** Live map: dashed guides and the sprayed paint instead of finished white lines. */
+  live = false;
   private sky: THREE.Object3D | null = null;
   private composer: EffectComposer | null = null;
   private gtao: GTAOPass | null = null;
@@ -234,7 +244,7 @@ export class StadiumEngine {
 
   /** Rebuilds the ground texture, furniture and venue when the field (or what is shown of it) changes. */
   setField(field: FieldDef | null, frame: FieldFrame, layers: Layers, look: RobotLook): void {
-    const key = `${field ? JSON.stringify([field.template, field.params, field.primitives.length]) : 'none'}|${frame.A.x},${frame.A.y},${frame.alpha}|${layers.grass}${layers.preview}${layers.plan}${layers.furniture}`;
+    const key = `${field ? JSON.stringify([field.template, field.params, field.primitives.length]) : 'none'}|${frame.A.x},${frame.A.y},${frame.alpha}|${layers.grass}${layers.preview}${layers.plan}${layers.furniture}${layers.paint}${this.live}`;
     if (key === this.fieldKey) return;
     const fieldChanged = field !== this.field || frame !== this.frame;
     this.fieldKey = key;
@@ -256,6 +266,11 @@ export class StadiumEngine {
       this.fieldGroup.remove(this.lines.group);
       this.lines.dispose();
       this.lines = null;
+    }
+    if (this.paint) {
+      this.fieldGroup.remove(this.paint.mesh);
+      this.paint.dispose();
+      this.paint = null;
     }
     if (this.surroundings) {
       this.fieldGroup.remove(this.surroundings.group);
@@ -283,7 +298,17 @@ export class StadiumEngine {
     }
     this.ground = buildGround(baked, look, aniso, stripes);
     this.fieldGroup.add(this.ground.group);
-    if (field && (layers.preview || layers.plan)) {
+    if (field && this.live) {
+      if (layers.preview || layers.plan) {
+        this.lines = buildLines(field, { paint: false, plan: true }, aniso);
+        this.fieldGroup.add(this.lines.group);
+      }
+      if (layers.paint) {
+        this.paint = new Paint3D(field, Math.min(maxTex, this.mobile ? 2048 : 4096));
+        this.paint.update(paintLayer);
+        this.fieldGroup.add(this.paint.mesh);
+      }
+    } else if (field && (layers.preview || layers.plan)) {
       this.lines = buildLines(field, { paint: layers.preview, plan: layers.plan }, aniso);
       this.fieldGroup.add(this.lines.group);
     }
@@ -306,6 +331,19 @@ export class StadiumEngine {
     this.shadowKey = '';
     this.dirty = true;
     if (fieldChanged) this.setPreset(this.preset === 'robot' ? 'robot' : this.preset, true);
+  }
+
+  /** New sprayed paint arrived (or a tile dried a little more). */
+  updatePaint(): void {
+    // a texture upload is heavy on weak GPUs: at most a few per second, the last one always lands
+    const now = performance.now();
+    const wait = this.paintAt + PAINT_UPLOAD_MS - now;
+    if (wait > 0) {
+      if (!this.paintTimer) this.paintTimer = window.setTimeout(() => { this.paintTimer = 0; this.updatePaint(); }, wait);
+      return;
+    }
+    this.paintAt = now;
+    if (this.paint?.update(paintLayer)) this.dirty = true;
   }
 
   setRobot(pose: Pose, look: RobotLook, show: boolean, truth: Pose | null, showTruth: boolean): void {
@@ -500,6 +538,8 @@ export class StadiumEngine {
     this.controls.dispose();
     this.ground?.dispose();
     this.lines?.dispose();
+    this.paint?.dispose();
+    clearTimeout(this.paintTimer);
     if (this.furniture) disposeGroup(this.furniture);
     this.surroundings?.dispose();
     this.robot?.dispose();

@@ -1,6 +1,7 @@
 import { useMemo, useRef, useState } from 'react';
 import { derive } from '@fm/core';
 import { defaultConfig, useApp } from '../store';
+import { TOUR_KEY } from '../components/Coach';
 import { t, tk } from '../i18n';
 import { Icon } from '../components/Icon';
 import { Soon } from '../components/Soon';
@@ -148,6 +149,27 @@ export function SettingsScreen() {
           />
         </div>
       </div>
+
+      <section className="card tour-card">
+        <h2>{t('tour.settings')}</h2>
+        <p className="muted">{t('tour.settingsHint')}</p>
+        <button
+          type="button"
+          className="btn sm"
+          data-testid="tour-again"
+          onClick={() => {
+            try {
+              localStorage.removeItem(TOUR_KEY);
+            } catch {
+              /* ignore */
+            }
+            useApp.getState().go('map');
+            window.dispatchEvent(new Event('fm:tour'));
+          }}
+        >
+          {t('tour.again')}
+        </button>
+      </section>
 
       <section className="card">
         <h2>{t('settings.derived')}</h2>

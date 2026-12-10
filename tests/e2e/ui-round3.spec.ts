@@ -2,7 +2,7 @@ import { expect, test } from '@playwright/test';
 
 test.beforeEach(async ({ page }) => {
   await page.goto('/');
-  await page.evaluate(() => localStorage.clear());
+  await page.evaluate(() => { localStorage.clear(); localStorage.setItem('fm.tour', 'done'); });
   await page.goto('/#map');
 });
 
@@ -36,4 +36,28 @@ test('phone bottom sheet opens and closes', async ({ page, isMobile }) => {
   await expect(page.getByText('רובוט הסימון')).toBeVisible();
   await handle.click();
   await expect(handle).toHaveAttribute('aria-expanded', 'false');
+});
+
+test('first-run tour: three bubbles, then gone for good; it can be shown again from settings', async ({ page }) => {
+  await page.evaluate(() => localStorage.removeItem('fm.tour'));
+  await page.reload();
+  const coach = page.getByTestId('coach');
+  await expect(coach).toBeVisible();
+  await expect(coach).toContainText('1/3');
+  await expect(coach).toContainText('סריקת השטח');
+  await page.getByTestId('coach-next').click();
+  await expect(coach).toContainText('בחירת מגרש');
+  await page.getByTestId('coach-next').click();
+  await expect(coach).toContainText('3/3');
+  await page.getByTestId('coach-next').click();
+  await expect(coach).toHaveCount(0);
+  await page.reload();
+  await expect(page.getByTestId('main-action')).toBeVisible();
+  await expect(coach).toHaveCount(0);
+  // the page under the bubbles stays usable, and the tour comes back on request
+  await page.goto('/#config');
+  await page.getByTestId('tour-again').click();
+  await expect(coach).toBeVisible();
+  await page.getByTestId('coach-skip').click();
+  await expect(coach).toHaveCount(0);
 });

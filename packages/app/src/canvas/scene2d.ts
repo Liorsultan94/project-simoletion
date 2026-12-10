@@ -48,6 +48,12 @@ export interface Scene {
    * robot has actually sprayed (the paint layer), not as a finished preview.
    */
   guide?: boolean;
+  /** Wheel tracks pressed into the grass (pose samples with sim time), faded by age. */
+  tracks?: { pts: ReadonlyArray<{ x: number; y: number; th: number; t: number }>; now: number; fadeS: number; halfTrack: number } | null;
+  /** The valve is open: a fine mist drifts out behind and around the nozzle. */
+  spraying?: boolean;
+  /** Sim time, for the mist's flicker. */
+  t?: number;
 }
 
 /** Direction and length of a shadow cast by 1 m of height (sun in the south-west, ~50° up). */
@@ -529,6 +535,7 @@ export function renderScene(ctx: CanvasRenderingContext2D, cam: Camera, vp: View
     ctx.fillRect(0, 0, vp.w * vp.dpr, vp.h * vp.dpr);
   }
   applyWorldTransform(ctx, cam, vp.w, vp.h, vp.dpr);
+  if (scene.layers.grass && scene.tracks && scene.tracks.pts.length > 1) drawTracks(ctx, cam, scene.tracks);
   const trailOn = scene.layers.path && scene.trail && scene.trail.length > 1;
   // live map: the driven path sits under the guides and the paint, so the sprayed lines read as white
   if (scene.guide && trailOn) drawTrail(ctx, cam, scene.trail!, 0.45);
@@ -556,6 +563,7 @@ export function renderScene(ctx: CanvasRenderingContext2D, cam: Camera, vp: View
     const lwPx = (scene.field?.lineWidth ?? 0.1) * cam.scale;
     drawPaint(ctx, scene.frame, scene.paint, lwPx < 3 ? (3 - lwPx) / 2 / cam.scale : 0);
   }
+  if (scene.layers.robot && scene.robot && scene.spraying) drawMist(ctx, scene.robot, scene.t ?? 0);
   if (scene.layers.grass && opts.lighting !== false) drawLight(ctx, vp);
   if (scene.layers.truth && scene.truth) drawRobot(ctx, cam, vp, scene.truth, scene.look, { ghost: true });
   if (scene.layers.robot && scene.robot && scene.sigma && 2 * scene.sigma * cam.scale > 4) {
@@ -654,6 +662,72 @@ function drawPaint(ctx: CanvasRenderingContext2D, frame: FieldFrame, layer: Pain
   const offs = spread > 0 ? [[0, 0], [spread, 0], [-spread, 0], [0, spread], [0, -spread]] : [[0, 0]];
   for (const [dx, dy] of offs) {
     for (const t of layer.tiles.values()) ctx.drawImage(t.canvas, t.tx * size + dx!, t.ty * size + dy!, size, size);
+  }
+  ctx.restore();
+}
+
+/** Grass flattened by the wheels: two darker bands that fade out with age. */
+function drawTracks(ctx: CanvasRenderingContext2D, cam: Camera, tr: NonNullable<Scene['tracks']>): void {
+  const px = 1 / cam.scale;
+  const BUCKETS = 8;
+  const paths = Array.from({ length: BUCKETS }, () => new Path2D());
+  const used = new Array<boolean>(BUCKETS).fill(false);
+  const pts = tr.pts;
+  for (let i = 1; i < pts.length; i++) {
+    const a = pts[i - 1]!;
+    const b = pts[i]!;
+    if (Math.hypot(b.x - a.x, b.y - a.y) > 0.4) continue; // a jump, not a drive
+    const age = tr.now - b.t;
+    if (age >= tr.fadeS) continue;
+    const k = Math.min(BUCKETS - 1, Math.floor((age / tr.fadeS) * BUCKETS));
+    used[k] = true;
+    for (const s of [1, -1]) {
+      const h = s * tr.halfTrack;
+      paths[k]!.moveTo(a.x - Math.sin(a.th) * h, a.y + Math.cos(a.th) * h);
+      paths[k]!.lineTo(b.x - Math.sin(b.th) * h, b.y + Math.cos(b.th) * h);
+    }
+  }
+  ctx.save();
+  ctx.lineCap = 'round';
+  ctx.lineJoin = 'round';
+  ctx.lineWidth = Math.max(0.06, 1.2 * px);
+  for (let k = 0; k < BUCKETS; k++) {
+    if (!used[k]) continue;
+    const a = 0.22 * (1 - (k + 0.5) / BUCKETS);
+    ctx.strokeStyle = `rgba(18, 42, 16, ${a.toFixed(3)})`;
+    ctx.stroke(paths[k]!);
+  }
+  ctx.restore();
+}
+
+/** Paint mist from the nozzle: a soft white plume behind the robot with a few drifting droplets. */
+function drawMist(ctx: CanvasRenderingContext2D, pose: Pose, t: number): void {
+  ctx.save();
+  ctx.translate(pose.x, pose.y);
+  ctx.rotate(pose.theta);
+  // the plume, longer behind (the robot drives away from it)
+  ctx.save();
+  ctx.translate(-0.12, 0);
+  ctx.scale(1.6, 1);
+  const g = ctx.createRadialGradient(0, 0, 0, 0, 0, 0.17);
+  g.addColorStop(0, 'rgba(255,255,255,0.55)');
+  g.addColorStop(0.5, 'rgba(245,250,255,0.22)');
+  g.addColorStop(1, 'rgba(245,250,255,0)');
+  ctx.fillStyle = g;
+  ctx.beginPath();
+  ctx.arc(0, 0, 0.17, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.restore();
+  // droplets: a fixed set that shimmers with time (no RNG, so frames are repeatable)
+  ctx.fillStyle = 'rgba(255,255,255,0.7)';
+  for (let i = 0; i < 14; i++) {
+    const ph = t * 6 + i * 2.39996;
+    const x = -0.1 - 0.22 * ((i * 0.618034 + t * 0.9) % 1);
+    const y = 0.11 * Math.sin(ph) * (0.5 + 0.5 * ((i * 0.3819) % 1));
+    ctx.globalAlpha = 0.35 + 0.35 * Math.abs(Math.sin(ph * 0.7));
+    ctx.beginPath();
+    ctx.arc(x, y, 0.008 + 0.006 * ((i * 0.7548) % 1), 0, Math.PI * 2);
+    ctx.fill();
   }
   ctx.restore();
 }

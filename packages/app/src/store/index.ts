@@ -72,6 +72,8 @@ interface AppState {
   events: EventMsg[];
   /** Estimated nozzle path since the last reset (map "path" layer), world metres. */
   trail: { x: number; y: number }[];
+  /** Wheel tracks pressed into the grass: pose samples with their sim time, they fade with age. */
+  tracks: TrackPoint[];
   /** Start the in-browser simulator (spec ch. 2) and stream its telemetry into the store. */
   connectSim(): void;
   disconnect(): void;
@@ -122,6 +124,10 @@ interface AppState {
 
 const FIELD_KEY = 'fm.field.v1';
 const TRAIL_MAX = 6000;
+/** Wheel-track samples kept (5 cm apart) and how long they take to fade [s of sim time]. */
+const TRACKS_MAX = 4000;
+export const TRACK_FADE_S = 180;
+export interface TrackPoint { x: number; y: number; th: number; t: number }
 const EVENTS_MAX = 300;
 let unlink: (() => void) | null = null;
 
@@ -217,6 +223,7 @@ export const useApp = create<AppState>((set, get) => ({
   telemetry: null,
   events: [],
   trail: [],
+  tracks: [],
   connectSim: () => {
     get().disconnect();
     const tr = new SimTransport(get().config, get().parkedPose);
@@ -232,7 +239,17 @@ export const useApp = create<AppState>((set, get) => ({
         if (!last || Math.hypot(tel.pose.x - last.x, tel.pose.y - last.y) > 0.02) {
           trail = [...trail.slice(trail.length >= TRAIL_MAX ? 1 : 0), { x: tel.pose.x, y: tel.pose.y }];
         }
-        const patch: Partial<AppState> = { telemetry: tel, trail };
+        let tracks = get().tracks;
+        if (prev && tel.t < prev.t) tracks = [];
+        const lt = tracks[tracks.length - 1];
+        if (!lt || Math.hypot(tel.pose.x - lt.x, tel.pose.y - lt.y) > 0.05 || tel.t - lt.t > 2) {
+          // a parked robot leaves no new track; drop samples that have faded out
+          const moved = !lt || Math.hypot(tel.pose.x - lt.x, tel.pose.y - lt.y) > 0.05;
+          const keep = tracks.filter((p, i) => i >= tracks.length - TRACKS_MAX + 1 && tel.t - p.t < TRACK_FADE_S);
+          tracks = moved ? [...keep, { x: tel.pose.x, y: tel.pose.y, th: tel.pose.theta, t: tel.t }] : keep;
+        }
+        const patch: Partial<AppState> = { telemetry: tel, trail, tracks };
+        if (paintLayer.tick(tel.t)) patch.paintVersion = paintLayer.version;
         const f = tel.frame;
         if (f?.set) {
           const cur = get().fieldFrame;
@@ -272,7 +289,7 @@ export const useApp = create<AppState>((set, get) => ({
       tr.close();
     };
     paintLayer.clear();
-    set({ transport: tr, telemetry: null, trail: [], simPlaying: true, paintVersion: paintLayer.version, site: null, scanBoundary: [], fieldConfirmed: false, plan: null });
+    set({ transport: tr, telemetry: null, trail: [], tracks: [], simPlaying: true, paintVersion: paintLayer.version, site: null, scanBoundary: [], fieldConfirmed: false, plan: null });
     void tr.connect().then(() => {
       tr.send({ type: 'hello', client: 'app', protocol: 1 });
       get().syncField();
@@ -308,7 +325,7 @@ export const useApp = create<AppState>((set, get) => ({
   disconnect: () => {
     unlink?.();
     unlink = null;
-    set({ transport: new NullTransport(), telemetry: null, trail: [], plan: null });
+    set({ transport: new NullTransport(), telemetry: null, trail: [], tracks: [], plan: null });
   },
   paintVersion: 0,
   simPlaying: false,
@@ -319,7 +336,7 @@ export const useApp = create<AppState>((set, get) => ({
     if (action === 'pause' || action === 'step') set({ simPlaying: false });
     if (action === 'reset') {
       // a new run starts with an unscanned area and no field
-      set({ trail: [], events: [], estopLatched: false, plan: null, results: null, site: null, scanBoundary: [], fieldConfirmed: false });
+      set({ trail: [], tracks: [], events: [], estopLatched: false, plan: null, results: null, site: null, scanBoundary: [], fieldConfirmed: false });
     }
   },
 

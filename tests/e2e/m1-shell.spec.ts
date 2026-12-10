@@ -7,7 +7,7 @@ const HASH: Record<(typeof SCREENS)[number], string> = {
 
 test.beforeEach(async ({ page }) => {
   await page.goto('/');
-  await page.evaluate(() => localStorage.clear());
+  await page.evaluate(() => { localStorage.clear(); localStorage.setItem('fm.tour', 'done'); });
   await page.goto('/#map');
 });
 

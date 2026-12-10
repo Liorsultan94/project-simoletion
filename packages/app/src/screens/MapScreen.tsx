@@ -1,5 +1,5 @@
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { useApp } from '../store';
+import { TRACK_FADE_S, useApp } from '../store';
 import { useActiveField } from '../store/field';
 import { t } from '../i18n';
 import { Icon } from '../components/Icon';
@@ -10,6 +10,7 @@ import { SpeedControl } from '../components/SpeedControl';
 import { LinesList, lineGroups } from '../components/LinesList';
 import { StageBar } from '../components/StageBar';
 import { MainAction } from '../components/MainAction';
+import { Coach } from '../components/Coach';
 import { BottomSheet } from '../components/BottomSheet';
 import { useWide } from '../hooks/useMedia';
 import { zoomAt, type Camera } from '../canvas/camera';
@@ -60,6 +61,7 @@ export function MapScreen() {
   const fieldFrame = useApp((s) => s.fieldFrame);
   const parked = useApp((s) => s.parkedPose);
   const trail = useApp((s) => s.trail);
+  const tracks = useApp((s) => s.tracks);
   const plan = useApp((s) => s.plan);
   const planIndex = tel?.mission && tel.state !== 'DONE' ? tel.mission.itemIndex : tel?.state === 'DONE' ? 1e9 : -1;
   const paintVersion = useApp((s) => s.paintVersion);
@@ -111,10 +113,13 @@ export function MapScreen() {
           sensor: scanning ? { x: pose.x + Math.sin(pose.theta) * config.scan.sideM, y: pose.y - Math.cos(pose.theta) * config.scan.sideM } : null,
         },
         guide: true,
+        tracks: { pts: tracks, now: tel?.t ?? 0, fadeS: TRACK_FADE_S, halfTrack: config.robot.trackWidth / 2 },
+        spraying: !!tel?.paint.valveOpen && (tel?.paint.flowLmin ?? 0) > 0,
+        t: tel?.t ?? 0,
       });
       drawOverlay(ctx, camRef.current, vpRef.current);
     });
-  }, [field, fieldFrame, layers, highlight, trail, plan, planIndex, site, scanBoundary, scanning, tel?.ekf?.sigmaX, paintVersion, pose.x, pose.y, pose.theta, tel?.truth, look.state, look.tank, config]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [field, fieldFrame, layers, highlight, trail, tracks, plan, planIndex, site, scanBoundary, scanning, tel?.ekf?.sigmaX, paintVersion, pose.x, pose.y, pose.theta, tel?.truth, look.state, look.tank, config]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const fit = useCallback(() => {
     const narrow = vpRef.current.w < 600;
@@ -251,7 +256,7 @@ export function MapScreen() {
             </div>
           }
         >
-          <Stadium3D field={field} frame={fieldFrame} pose={pose} truth={tel?.truth ?? null} look={look} layers={layers} onFail={() => setViewMode('2d')} />
+          <Stadium3D field={field} frame={fieldFrame} pose={pose} truth={tel?.truth ?? null} look={look} layers={layers} live paintVersion={paintVersion} onFail={() => setViewMode('2d')} />
         </Suspense>
       )}
 
@@ -333,6 +338,7 @@ export function MapScreen() {
         <EventsPanel />
       </BottomSheet>
     )}
+    <Coach />
     </div>
   );
 }
