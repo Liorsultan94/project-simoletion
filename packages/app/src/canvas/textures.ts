@@ -139,6 +139,10 @@ export interface Textures {
   clumps: WorldTile;
   /** Individual blades at close zoom, 0.5 m tile. */
   blades: WorldTile;
+  /** Mid zoom (about 30–200 px/m): a dense mat of blades a few cm long, 2 m tile. */
+  turf: WorldTile;
+  /** Mid zoom shading under the blades: small light/dark tufts, 2 m tile. */
+  tufts: WorldTile;
   /** Brighter/coarser turf outside the mown area, 16 m tile. */
   rough: WorldTile;
   /** Painted line surface, 0.5 m tile. */
@@ -190,7 +194,14 @@ export function getTextures(): Textures {
     nx.stroke();
   }
 
+  // generated last so the textures above keep their seeded look
+  const turf = blades(512, 2, 22000, rng, { len: 0.05, width: 0.006, dir: -Math.PI / 2, spread: 3.0 });
+  const tuftNoise = fbm(512, rng, [32, 96, 256], [0.8, 0.7, 0.6]);
+  const tufts = colorize(tuftNoise, [8, 32, 8, 0.22], [160, 205, 100, 0.14], 2.0);
+
   cache = {
+    turf: { img: turf, metres: 2 },
+    tufts: { img: tufts, metres: 2 },
     macro: { img: macro, metres: 128 },
     clumps: { img: clumps, metres: 8 },
     blades: { img: bladeTile, metres: 0.5 },

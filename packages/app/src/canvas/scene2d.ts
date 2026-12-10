@@ -132,10 +132,13 @@ function drawTurf(ctx: CanvasRenderingContext2D, cam: Camera, vp: Viewport, scen
   const bh = b.y1 - b.y0;
   applyWorldTransform(ctx, cam, vp.w, vp.h, vp.dpr);
 
+  // close in, the coarse noise layers would only show as blurry blotches: the blade mat takes over
+  const near = smooth(25, 110, cam.scale);
+
   // surrounding rough turf
   ctx.fillStyle = OUTER;
   ctx.fillRect(b.x0, b.y0, bw, bh);
-  fillPattern(ctx, worldPattern(ctx, tex.rough), 0.7, b.x0, b.y0, bw, bh);
+  fillPattern(ctx, worldPattern(ctx, tex.rough), 0.7 * (1 - 0.75 * near), b.x0, b.y0, bw, bh);
   fillPattern(ctx, worldPattern(ctx, tex.macro), 0.8, b.x0, b.y0, bw, bh);
 
   const f = scene.field;
@@ -198,7 +201,9 @@ function drawTurf(ctx: CanvasRenderingContext2D, cam: Camera, vp: Viewport, scen
   }
 
   // detail layers fade in with zoom (texel ≈ pixel)
-  fillPattern(ctx, worldPattern(ctx, tex.clumps), 0.25 + 0.75 * smooth(8, 40, cam.scale), b.x0, b.y0, bw, bh);
+  fillPattern(ctx, worldPattern(ctx, tex.clumps), (0.25 + 0.75 * smooth(8, 40, cam.scale)) * (1 - 0.7 * near), b.x0, b.y0, bw, bh);
+  fillPattern(ctx, worldPattern(ctx, tex.tufts), near, b.x0, b.y0, bw, bh);
+  fillPattern(ctx, worldPattern(ctx, tex.turf), 0.95 * near * (1 - 0.5 * smooth(220, 420, cam.scale)), b.x0, b.y0, bw, bh);
   fillPattern(ctx, worldPattern(ctx, tex.blades), 0.85 * smooth(160, 420, cam.scale), b.x0, b.y0, bw, bh);
 }
 
