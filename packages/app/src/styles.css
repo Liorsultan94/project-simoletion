@@ -949,3 +949,19 @@ button.fault.on .switch::after { inset-inline-start: auto; inset-inline-end: 2px
   .rtable tbody tr { break-inside: avoid; }
 }
 .q-badge { position: absolute; inset-inline-start: 12px; bottom: 12px; z-index: 4; background: rgb(16 24 40 / 0.72); color: #fff; font-size: 12px; padding: 5px 10px; border-radius: 999px; pointer-events: auto; backdrop-filter: blur(6px); }
+
+/* ---- presentation demo ---- */
+.demo-btn { display: inline-flex; align-items: center; gap: 6px; height: 36px; padding: 0 14px; border-radius: 12px; border: 0; background: var(--violet); color: #fff; font-weight: 700; font-size: 13.5px; box-shadow: var(--shadow-float); cursor: pointer; }
+.demo-btn svg { width: 16px; height: 16px; }
+.demo-cap { position: absolute; z-index: 6; inset-inline: 12px; bottom: 16px; margin-inline: auto; max-width: 620px; display: flex; align-items: center; gap: 14px; padding: 12px 14px; border-radius: 16px; background: rgb(16 24 40 / 0.82); color: #fff; backdrop-filter: blur(8px); box-shadow: var(--shadow-float); }
+.demo-text { display: grid; gap: 2px; flex: 1; min-width: 0; }
+.demo-text b { font-size: 17px; }
+.demo-text span { font-size: 13px; color: #d0d5dd; }
+.demo-text .demo-detail { color: #fff; font-weight: 600; }
+.demo-text .demo-n { font-size: 11.5px; letter-spacing: 0.02em; color: #c4b5fd; font-weight: 700; }
+.demo-steps { display: grid; gap: 5px; }
+.demo-steps i { width: 8px; height: 8px; border-radius: 50%; background: rgb(255 255 255 / 0.25); }
+.demo-steps i.done { background: var(--green); }
+.demo-steps i.now { background: #c4b5fd; box-shadow: 0 0 0 3px rgb(196 181 253 / 0.35); }
+.demo-cap .btn { flex-shrink: 0; }
+@media (max-width: 640px) { .demo-cap { bottom: auto; top: 108px; padding: 10px 12px; } .demo-text b { font-size: 15px; } }

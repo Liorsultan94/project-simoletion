@@ -99,3 +99,31 @@ test('a finished mission opens a detailed results screen: score, heat map, per-l
   await rows.first().click();
   await expect(rows.first()).toHaveAttribute('aria-selected', 'true');
 });
+
+test('presentation demo: one button runs scan, field, plan and marking, with a caption, then opens the results', async ({ page, isMobile }) => {
+  test.skip(isMobile, 'a whole run takes over a minute; once is enough');
+  test.setTimeout(300_000);
+  await page.goto('/#map');
+  await page.getByTestId('demo-start').click();
+  const cap = page.getByTestId('demo-caption');
+  await expect(cap).toBeVisible();
+  await expect(page.getByTestId('demo-start')).toHaveCount(0);
+  await expect(cap).toHaveAttribute('data-stage', 'scan', { timeout: 20_000 });
+  await expect(cap).toHaveAttribute('data-stage', 'mark', { timeout: 120_000 });
+  await expect(cap).toContainText('סימון הקווים');
+  await expect(page.getByTestId('screen-results')).toBeVisible({ timeout: 200_000 });
+  await expect(page.getByTestId('results-score')).toBeVisible();
+  // the demo is over: the speed is back to ×1 and the button is offered again on the map
+  await page.goto('/#map');
+  await expect(page.getByTestId('demo-start')).toBeVisible();
+  await expect(page.getByTestId('speed-1')).toHaveAttribute('aria-checked', 'true');
+});
+
+test('the demo can be stopped from its caption', async ({ page }) => {
+  await page.goto('/#map');
+  await page.getByTestId('demo-start').click();
+  await expect(page.getByTestId('demo-caption')).toBeVisible();
+  await page.getByTestId('demo-stop').click();
+  await expect(page.getByTestId('demo-caption')).toHaveCount(0);
+  await expect(page.getByTestId('demo-start')).toBeVisible();
+});

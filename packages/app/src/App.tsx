@@ -3,6 +3,7 @@ import { StatusBar } from './components/StatusBar';
 import { Dock } from './components/Dock';
 import { EStopBanner, Toasts } from './components/Toasts';
 import { ErrorBoundary } from './components/ErrorBoundary';
+import { DemoDirector } from './components/Demo';
 import { MapScreen } from './screens/MapScreen';
 import { FieldScreen } from './screens/FieldScreen';
 import { DriveScreen } from './screens/DriveScreen';
@@ -33,6 +34,7 @@ export function App() {
         </ErrorBoundary>
       </main>
       <Toasts />
+      <DemoDirector />
     </div>
   );
 }

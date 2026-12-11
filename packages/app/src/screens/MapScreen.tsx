@@ -7,6 +7,7 @@ import { TelemetryStrip } from '../components/TelemetryStrip';
 import { EventsPanel, Inspector, RobotCard } from '../components/Inspector';
 import { LayersMenu } from '../components/LayersMenu';
 import { SpeedControl } from '../components/SpeedControl';
+import { DemoButton, DemoCaption } from '../components/Demo';
 import { LinesList, lineGroups } from '../components/LinesList';
 import { StageBar } from '../components/StageBar';
 import { MainAction } from '../components/MainAction';
@@ -280,7 +281,9 @@ export function MapScreen() {
         </div>
         <LayersMenu layers={layers} onToggle={(k) => setLayers((st) => ({ ...st, [k]: !st[k] }))} />
         <SpeedControl />
+        <DemoButton />
       </div>
+      <DemoCaption />
 
       {view === '2d' && (
         <div className="map-tools">
