@@ -5,6 +5,7 @@ import { TOUR_KEY } from '../components/Coach';
 import { t, tk } from '../i18n';
 import { Icon } from '../components/Icon';
 import { Soon } from '../components/Soon';
+import { setThemePref, themePref, type ThemePref } from '../ui/theme';
 import { CONFIG_SECTIONS, CONFIG_UNITS, getPath, numericLeaves, patchFromPath } from '../config/meta';
 
 function ConfigRow({ path, value }: { path: string; value: number }) {
@@ -150,6 +151,8 @@ export function SettingsScreen() {
         </div>
       </div>
 
+      <ThemeCard />
+
       <section className="card tour-card">
         <h2>{t('tour.settings')}</h2>
         <p className="muted">{t('tour.settingsHint')}</p>
@@ -257,5 +260,35 @@ export function SettingsScreen() {
         ))}
       </div>
     </div>
+  );
+}
+
+/** Day / night look: follow the device, or force light or dark (decision 40). */
+function ThemeCard() {
+  const [pref, setPref] = useState<ThemePref>(themePref);
+  const opts: ThemePref[] = ['auto', 'light', 'dark'];
+  return (
+    <section className="card theme-card">
+      <h2>{t('theme.title')}</h2>
+      <p className="muted">{t('theme.hint')}</p>
+      <div className="seg theme-seg" role="radiogroup" aria-label={t('theme.title')}>
+        {opts.map((o) => (
+          <button
+            key={o}
+            type="button"
+            role="radio"
+            aria-checked={pref === o}
+            aria-selected={pref === o}
+            data-testid={`theme-${o}`}
+            onClick={() => {
+              setPref(o);
+              setThemePref(o);
+            }}
+          >
+            {tk(`theme.${o}`)}
+          </button>
+        ))}
+      </div>
+    </section>
   );
 }

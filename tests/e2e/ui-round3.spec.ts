@@ -61,3 +61,18 @@ test('first-run tour: three bubbles, then gone for good; it can be shown again f
   await page.getByTestId('coach-skip').click();
   await expect(coach).toHaveCount(0);
 });
+
+test('night mode: settings switch the whole app to dark, and it is kept on reload', async ({ page }) => {
+  await page.goto('/#config');
+  await expect(page.getByTestId('theme-auto')).toHaveAttribute('aria-checked', 'true');
+  await page.getByTestId('theme-dark').click();
+  await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark');
+  const bg = await page.evaluate(() => getComputedStyle(document.body).backgroundColor);
+  expect(bg).toBe('rgb(11, 18, 32)');
+  await page.reload();
+  await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark');
+  await expect(page.getByTestId('theme-dark')).toHaveAttribute('aria-checked', 'true');
+  await page.getByTestId('theme-light').click();
+  await expect(page.locator('html')).toHaveAttribute('data-theme', 'light');
+  await expect(page.getByTestId('estop')).toBeVisible();
+});

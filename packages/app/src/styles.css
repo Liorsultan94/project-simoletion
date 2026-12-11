@@ -1001,3 +1001,66 @@ button.fault.on .switch::after { inset-inline-start: auto; inset-inline-end: 2px
 .demo-steps i.now { background: #c4b5fd; box-shadow: 0 0 0 3px rgb(196 181 253 / 0.35); }
 .demo-cap .btn { flex-shrink: 0; }
 @media (max-width: 640px) { .demo-cap { bottom: auto; top: 108px; padding: 10px 12px; } .demo-text b { font-size: 15px; } }
+
+/* ---- night mode (decision 40): same tokens, dark values; screen only, print stays on white ---- */
+.theme-card p { margin: 0 0 10px; }
+.theme-seg { box-shadow: none; background: var(--surface-3); }
+@media screen {
+  :root[data-theme='dark'] {
+    color-scheme: dark;
+    --bg: #0b1220;
+    --bg-2: #0e1626;
+    --surface: #121b2d;
+    --surface-2: #172238;
+    --surface-3: #1d2a43;
+    --line: #22304a;
+    --line-2: #33445f;
+    --text: #e8ecf3;
+    --text-2: #c5ccda;
+    --muted: #8f9ab0;
+    --accent: #0d9488;
+    --accent-2: #14b8a6;
+    --accent-soft: rgb(20 184 166 / 0.16);
+    --green: #22c55e;
+    --green-ink: #4ade80;
+    --amber: #f59e0b;
+    --amber-ink: #fbbf24;
+    --red: #e5483c;
+    --red-deep: #c9302c;
+    --red-soft: rgb(239 68 68 / 0.18);
+    --blue: #3b82f6;
+    --violet: #7c5cf6;
+    --shadow: 0 1px 2px rgb(0 0 0 / 0.4);
+    --shadow-float: 0 6px 18px -6px rgb(0 0 0 / 0.6), 0 1px 3px rgb(0 0 0 / 0.4);
+    --ring: 0 0 0 3px rgb(45 212 191 / 0.35);
+  }
+  /* glass controls over the map */
+  [data-theme='dark'] .map-tools .group,
+  [data-theme='dark'] .seg:not(.theme-seg),
+  [data-theme='dark'] .float-btn:not(.on),
+  [data-theme='dark'] .layer-pill,
+  [data-theme='dark'] .drive-modes { background: rgb(18 27 45 / 0.9); color: var(--text-2); backdrop-filter: blur(6px); }
+  [data-theme='dark'] .layer-pill[aria-pressed='true'] { background: rgb(18 27 45 / 0.96); color: var(--text); }
+  [data-theme='dark'] .seg button[aria-selected='true'],
+  [data-theme='dark'] .float-btn.on { background: var(--text); color: var(--bg); }
+  [data-theme='dark'] .float-btn.on .badge-dot { background: rgb(11 18 32 / 0.2); color: var(--bg); }
+  [data-theme='dark'] .layers-pop { background: var(--surface-2); box-shadow: 0 12px 32px -8px rgb(0 0 0 / 0.7); }
+  [data-theme='dark'] .stage-bar li.now .bubble { background: var(--surface); color: var(--accent-2); box-shadow: 0 0 0 2px var(--accent-2), 0 0 0 6px var(--accent-soft); }
+  [data-theme='dark'] .stage-bar li.now .lbl { color: var(--accent-2); }
+  [data-theme='dark'] .map-tools .group button.on { color: var(--accent-2); }
+  [data-theme='dark'] .toast { background: #26344f; box-shadow: 0 14px 30px -10px rgb(0 0 0 / 0.7); }
+  /* charts are drawn for a light page: keep them on a light panel */
+  [data-theme='dark'] .viz-canvas { background: #f4f6f9; border-radius: 10px; }
+  [data-theme='dark'] .viz-canvas.map { border-color: transparent; }
+  [data-theme='dark'] .map-loading { background: var(--surface-2); }
+  /* status tints: soft fills on a dark page */
+  [data-theme='dark'] .chip.ok, [data-theme='dark'] .badge.ok, [data-theme='dark'] .checks li.ok { background: rgb(34 197 94 / 0.14); border-color: rgb(34 197 94 / 0.35); }
+  [data-theme='dark'] .chip.warn, [data-theme='dark'] .badge.warn, [data-theme='dark'] .checks li.warn, [data-theme='dark'] .step .pin.b { background: rgb(245 158 11 / 0.14); border-color: rgb(245 158 11 / 0.4); }
+  [data-theme='dark'] .chip.bad, [data-theme='dark'] .btn.danger { background: rgb(229 72 60 / 0.16); border-color: rgb(229 72 60 / 0.4); color: #ff8a80; }
+  [data-theme='dark'] .gauge-chip.warn { background: rgb(245 158 11 / 0.12); border-color: rgb(245 158 11 / 0.4); }
+  [data-theme='dark'] .gauge-chip.bad { background: rgb(229 72 60 / 0.14); border-color: rgb(229 72 60 / 0.45); }
+  [data-theme='dark'] .checks li.info, [data-theme='dark'] .badge.info, [data-theme='dark'] .step .pin.a { background: rgb(59 130 246 / 0.14); border-color: rgb(59 130 246 / 0.4); color: #93c5fd; }
+  [data-theme='dark'] .chip b { color: var(--text); }
+  [data-theme='dark'] .prows > div + div { border-top-color: var(--line); }
+  [data-theme='dark'] .tone-ok .robot-ring .track { stroke: rgb(34 197 94 / 0.25); }
+}

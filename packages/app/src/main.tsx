@@ -11,6 +11,9 @@ import '@fontsource/ibm-plex-sans-hebrew/latin-700.css';
 import './styles.css';
 import { App } from './App';
 import { useApp } from './store';
+import { initTheme } from './ui/theme';
+
+initTheme();
 
 createRoot(document.getElementById('root')!).render(
   <StrictMode>
