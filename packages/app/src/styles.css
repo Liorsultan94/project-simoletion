@@ -945,6 +945,9 @@ button.fault.on .switch::after { inset-inline-start: auto; inset-inline-end: 2px
 .rtable tbody tr.sel { background: var(--accent-soft); }
 .rtable td.num { text-align: end; }
 .rtable .badge { display: inline-flex; align-items: center; gap: 4px; }
+.replay { display: flex; align-items: center; gap: 10px; margin-top: 8px; }
+.replay input[type='range'] { flex: 1; min-width: 0; accent-color: var(--accent); }
+.replay-read { font-size: 12.5px; color: var(--text-2); min-width: 86px; text-align: end; }
 /* ---- printed results report (A4) ---- */
 .print-head, .print-foot { display: none; }
 @media print {
@@ -952,7 +955,7 @@ button.fault.on .switch::after { inset-inline-start: auto; inset-inline-end: 2px
   :root, html, body, #root { height: auto; overflow: visible; background: #fff; }
   * { print-color-adjust: exact; -webkit-print-color-adjust: exact; }
   .app { display: block; height: auto; padding: 0; }
-  .topbar, .rail, .toasts, .estop-banner, .viz-tip, .no-print, .coach, .demo-cap { display: none !important; }
+  .topbar, .rail, .toasts, .estop-banner, .viz-tip, .no-print, .coach, .demo-cap, .replay { display: none !important; }
   main.screen { overflow: visible; }
   main.screen > * { animation: none !important; }
   .page { max-width: none; padding: 0; gap: 10px; }

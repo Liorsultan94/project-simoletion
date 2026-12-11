@@ -99,6 +99,17 @@ test('a finished mission opens a detailed results screen: score, heat map, per-l
   await rows.first().click();
   await expect(rows.first()).toHaveAttribute('aria-selected', 'true');
 
+  // replay: the heat map fills in the order the lines were painted
+  await page.getByTestId('replay-play').click();
+  await expect(page.getByTestId('replay-play')).toHaveAttribute('aria-pressed', 'true');
+  await page.waitForTimeout(1500);
+  const [done, total] = ((await page.getByTestId('replay-read').textContent()) ?? '').split('/').map((x) => parseFloat(x));
+  expect(done).toBeGreaterThan(0);
+  expect(done).toBeLessThan(total!);
+  await page.getByTestId('replay-slider').fill(String(await page.getByTestId('replay-slider').getAttribute('max')));
+  await expect(page.getByTestId('replay-play')).toHaveAttribute('aria-pressed', 'false');
+  await expect(page.getByTestId('replay-read')).toContainText(`${total} / ${total}`);
+
   // the printed report: a header with the field and date, no app chrome
   await expect(page.getByTestId('print-head')).toBeHidden();
   await page.emulateMedia({ media: 'print' });

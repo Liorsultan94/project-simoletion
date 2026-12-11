@@ -4,6 +4,10 @@ import type { TimeSplit } from '@fm/sim';
 import { t, type StringKey } from '../i18n';
 
 import { ERR_MAX, ERR_OK } from '../screens/lineRows';
+import { Icon } from './Icon';
+
+/** Replay of the whole job on the heat map, in order of painting [s]. */
+const REPLAY_S = 14;
 
 /** Status colours (fixed, never a series colour); always shown with a label. */
 export const STATUS = { good: '#0aac23', warning: '#fbb315', critical: '#dc3c3d' } as const;
@@ -81,8 +85,36 @@ function fieldBounds(f: FieldDef) {
  * Where on the field the robot strayed: every 5 cm of painted line coloured by its error against
  * the spec targets. A selected line (its plan items) stands out, the rest fades.
  */
-export function ErrorMap({ field, trace, focus }: { field: FieldDef; trace: number[]; focus: Set<number> | null }) {
+export function ErrorMap({ field, trace, focus, lengthM }: { field: FieldDef; trace: number[]; focus: Set<number> | null; /** painted line length [m] */ lengthM: number }) {
   const [tip, setTip] = useState<Tip | null>(null);
+  const n = trace.length / 4;
+  // replay: how many trace points are shown (null = all), and whether it plays
+  const [shown, setShown] = useState<number | null>(null);
+  const [playing, setPlaying] = useState(false);
+  const pos = useRef<number | null>(null);
+  pos.current = shown;
+  useEffect(() => {
+    if (!playing) return;
+    let raf = 0;
+    let last = performance.now();
+    const tick = (now: number) => {
+      const dt = Math.min(0.1, (now - last) / 1000);
+      last = now;
+      const next = (pos.current ?? 0) + (n / REPLAY_S) * dt;
+      if (next >= n) {
+        pos.current = null;
+        setShown(null);
+        setPlaying(false);
+        return;
+      }
+      pos.current = next;
+      setShown(next);
+      raf = requestAnimationFrame(tick);
+    };
+    raf = requestAnimationFrame(tick);
+    return () => cancelAnimationFrame(raf);
+  }, [playing, n]);
+  const upto = shown === null ? n : Math.max(1, Math.floor(shown));
   const b = useMemo(() => fieldBounds(field), [field]);
   const view = (w: number, h: number) => {
     const s = Math.min(w / (b.x1 - b.x0), h / (b.y1 - b.y0));
@@ -116,7 +148,7 @@ export function ErrorMap({ field, trace, focus }: { field: FieldDef; trace: numb
       // error points: worst drawn last so a bad spot is never hidden under good ones
       const r = Math.max(1.6, Math.min(3.2, 0.1 * s));
       const order: number[] = [];
-      for (let i = 0; i < trace.length; i += 4) order.push(i);
+      for (let i = 0; i < upto * 4; i += 4) order.push(i);
       // with a line selected, the rest go grey (underneath) and the selection is drawn on top
       const rank = (i: number) => (focus && !focus.has(trace[i + 3]!) ? -1 : trace[i + 2]!);
       order.sort((a, c) => rank(a) - rank(c));
@@ -127,8 +159,19 @@ export function ErrorMap({ field, trace, focus }: { field: FieldDef; trace: numb
         ctx.arc(X(trace[i]!), Y(trace[i + 1]!), focus && on ? r * 1.4 : r, 0, Math.PI * 2);
         ctx.fill();
       }
+      // replay: the nozzle where the paint has got to
+      if (shown !== null && upto > 0) {
+        const j = (upto - 1) * 4;
+        ctx.fillStyle = '#fff';
+        ctx.strokeStyle = INK;
+        ctx.lineWidth = 2.5;
+        ctx.beginPath();
+        ctx.arc(X(trace[j]!), Y(trace[j + 1]!), 6, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+      }
     },
-    [field, trace, focus, b],
+    [field, trace, focus, b, upto, shown !== null],
   );
   const onMove = (e: React.PointerEvent) => {
     const rect = (e.currentTarget as HTMLElement).getBoundingClientRect();
@@ -149,6 +192,38 @@ export function ErrorMap({ field, trace, focus }: { field: FieldDef; trace: numb
     <div className="viz-box" dir="ltr">
       <canvas ref={ref} className="viz-canvas map" data-testid="error-map" onPointerMove={onMove} onPointerLeave={() => setTip(null)} />
       <Tooltip tip={tip} />
+      <div className="replay" dir="rtl">
+        <button
+          type="button"
+          className="btn sm"
+          data-testid="replay-play"
+          aria-pressed={playing}
+          onClick={() => {
+            if (!playing && shown === null) setShown(0);
+            setPlaying(!playing);
+          }}
+        >
+          <Icon name={playing ? 'pause' : 'play'} width={14} height={14} /> {t(playing ? 'results.replay.pause' : 'results.replay.play')}
+        </button>
+        <input
+          type="range"
+          dir="ltr"
+          min={0}
+          max={n}
+          step={1}
+          value={shown === null ? n : Math.floor(shown)}
+          aria-label={t('results.replay.slider')}
+          data-testid="replay-slider"
+          onChange={(e) => {
+            setPlaying(false);
+            const v = Number(e.target.value);
+            setShown(v >= n ? null : v);
+          }}
+        />
+        <span className="num replay-read" dir="ltr" data-testid="replay-read">
+          {`${Math.round((upto / Math.max(1, n)) * lengthM)} / ${Math.round(lengthM)} m`}
+        </span>
+      </div>
       <div className="viz-legend" dir="rtl">
         {(['good', 'warning', 'critical'] as const).map((k) => (
           <span key={k}>

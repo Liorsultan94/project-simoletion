@@ -174,7 +174,7 @@ export function ResultsScreen() {
                 <Icon name="map" width={18} height={18} /> {t('results.heatmap')}
               </h2>
               <p className="muted sm">{t('results.heatmap.sub')}</p>
-              <ErrorMap field={field} trace={r.trace} focus={focus} />
+              <ErrorMap field={field} trace={r.trace} focus={focus} lengthM={r.lineLen} />
             </section>
           )}
 
