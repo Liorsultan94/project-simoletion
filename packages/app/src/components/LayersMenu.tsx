@@ -16,7 +16,7 @@ export const LAYERS: { key: LayerKey; color: string }[] = [
 ];
 
 /** One "Layers" button that opens a small panel of switches. */
-export function LayersMenu({ layers, onToggle }: { layers: Layers; onToggle: (k: LayerKey) => void }) {
+export function LayersMenu({ layers, onToggle, compact = false }: { layers: Layers; onToggle: (k: LayerKey) => void; compact?: boolean }) {
   const [open, setOpen] = useState(false);
   const ref = useRef<HTMLDivElement>(null);
   const off = LAYERS.filter((l) => !layers[l.key]).length;
@@ -36,17 +36,19 @@ export function LayersMenu({ layers, onToggle }: { layers: Layers; onToggle: (k:
   }, [open]);
 
   return (
-    <div className="layers-menu" ref={ref}>
+    <div className={`layers-menu ${compact ? 'compact' : ''}`} ref={ref}>
       <button
         type="button"
-        className={`float-btn ${open ? 'on' : ''}`}
+        className={compact ? (open ? 'on' : '') : `float-btn ${open ? 'on' : ''}`}
+        aria-label={compact ? t('map.layers') : undefined}
+        title={compact ? t('map.layers') : undefined}
         aria-expanded={open}
         aria-haspopup="true"
         onClick={() => setOpen((o) => !o)}
         data-testid="layers-btn"
       >
         <Icon name="layers" />
-        <span>{t('map.layers')}</span>
+        {!compact && <span>{t('map.layers')}</span>}
         {off > 0 && <span className="badge-dot num">{LAYERS.length - off}</span>}
       </button>
       {open && (

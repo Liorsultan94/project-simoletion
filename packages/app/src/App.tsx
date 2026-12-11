@@ -24,7 +24,7 @@ export function App() {
   const screen = useApp((s) => s.screen);
   const Current = SCREENS[screen];
   return (
-    <div className="app">
+    <div className={`app ${screen === 'map' ? 'on-map' : ''}`}>
       <Dock />
       <StatusBar />
       <main className={`screen screen-${screen}`} key={screen}>

@@ -13,6 +13,8 @@ import { StageBar } from '../components/StageBar';
 import { MainAction } from '../components/MainAction';
 import { Coach } from '../components/Coach';
 import { BottomSheet } from '../components/BottomSheet';
+import { SheetHead } from '../components/SheetHead';
+import { SegPill } from '../components/SegPill';
 import { useWide } from '../hooks/useMedia';
 import { zoomAt, type Camera } from '../canvas/camera';
 import { paintLayer } from '../canvas/paintLayer';
@@ -244,6 +246,20 @@ export function MapScreen() {
     draw();
   };
 
+  const followBtn = (
+    <button
+      type="button"
+      className={follow ? 'on' : ''}
+      aria-pressed={follow}
+      aria-label={t('map.follow')}
+      title={t('map.follow')}
+      onClick={() => setFollow((f) => !f)}
+    >
+      <Icon name="follow" />
+    </button>
+  );
+  const layersMenu = <LayersMenu compact={!wide} layers={layers} onToggle={(k) => setLayers((st) => ({ ...st, [k]: !st[k] }))} />;
+
   return (
     <div className={`map-page ${wide ? 'wide' : 'phone'}`} data-testid="screen-map">
     <div className="map-main">
@@ -271,7 +287,8 @@ export function MapScreen() {
       )}
 
       <div className="map-top">
-        <div className="seg" role="tablist" aria-label={t('map.view')}>
+        <div className="seg view-seg" role="tablist" aria-label={t('map.view')}>
+          <SegPill sel={view} />
           <button type="button" role="tab" aria-selected={view === '2d'} onClick={() => setViewMode('2d')} data-testid="view-2d">
             {t('map.view.2d')}
           </button>
@@ -279,12 +296,17 @@ export function MapScreen() {
             {t('map.view.3d')}
           </button>
         </div>
-        <LayersMenu layers={layers} onToggle={(k) => setLayers((st) => ({ ...st, [k]: !st[k] }))} />
+        {wide && layersMenu}
         <SpeedControl />
         <DemoButton />
       </div>
       <DemoCaption />
 
+      {!wide && view === '3d' && (
+        <div className="map-tools">
+          <div className="group">{layersMenu}</div>
+        </div>
+      )}
       {view === '2d' && (
         <div className="map-tools">
           <div className="group">
@@ -294,6 +316,8 @@ export function MapScreen() {
             <button type="button" aria-label={t('map.zoomOut')} title={t('map.zoomOut')} onClick={() => zoom(1 / 1.4)}>
               <Icon name="minus" />
             </button>
+            {!wide && layersMenu}
+            {!wide && followBtn}
           </div>
           <div className="group">
             <button
@@ -310,16 +334,7 @@ export function MapScreen() {
             <button type="button" aria-label={t('map.center')} title={t('map.center')} onClick={center}>
               <Icon name="target" />
             </button>
-            <button
-              type="button"
-              className={follow ? 'on' : ''}
-              aria-pressed={follow}
-              aria-label={t('map.follow')}
-              title={t('map.follow')}
-              onClick={() => setFollow((f) => !f)}
-            >
-              <Icon name="follow" />
-            </button>
+            {wide && followBtn}
           </div>
         </div>
       )}
@@ -335,16 +350,9 @@ export function MapScreen() {
         <EventsPanel />
       </aside>
     ) : (
-      <BottomSheet
-        peek={
-          <>
-            <StageBar compact />
-            <MainAction compact />
-          </>
-        }
-      >
-        <RobotCard showAction={false} />
+      <BottomSheet head={<SheetHead />} peek={<MainAction />}>
         <LinesList field={field} selected={sel} onSelect={setSel} />
+        <RobotCard showAction={false} />
         <Inspector />
         <TelemetryStrip />
         <EventsPanel />

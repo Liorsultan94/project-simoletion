@@ -1,5 +1,6 @@
 import { useApp } from '../store';
 import { t } from '../i18n';
+import { SegPill } from './SegPill';
 
 const STEPS = [1, 2, 5, 10, 20];
 
@@ -11,6 +12,7 @@ export function SpeedControl() {
   if (!isSim) return null;
   return (
     <div className="seg speed" role="radiogroup" aria-label={t('map.speed')} title={t('map.speed')} dir="ltr" data-testid="speed">
+      <SegPill sel={scale} />
       {STEPS.map((x) => (
         <button key={x} type="button" role="radio" aria-checked={scale === x} aria-selected={scale === x} className="num" onClick={() => setSpeed(x)} data-testid={`speed-${x}`}>
           ×{x}

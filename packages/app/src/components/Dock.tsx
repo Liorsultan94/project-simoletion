@@ -1,3 +1,4 @@
+import { useRef } from 'react';
 import { SCREENS, useApp, type Screen } from '../store';
 import { tk, t } from '../i18n';
 import { Icon, type IconName } from './Icon';
@@ -11,6 +12,17 @@ export function EStopButton() {
   const estop = useApp((s) => s.estop);
   const latched = useApp((s) => s.estopLatched);
   const toast = useApp((s) => s.toast);
+  const fired = useRef(0);
+  const fire = () => {
+    fired.current = performance.now();
+    try {
+      navigator.vibrate?.([120, 60, 120]);
+    } catch {
+      /* no vibration motor */
+    }
+    estop();
+    toast(t('estop.sent'), 'danger');
+  };
   return (
     <button
       type="button"
@@ -18,15 +30,10 @@ export function EStopButton() {
       data-testid="estop"
       aria-label={t('estop.label')}
       title={t('estop.label')}
-      onClick={() => {
-        try {
-          navigator.vibrate?.([120, 60, 120]);
-        } catch {
-          /* no vibration motor */
-        }
-        estop();
-        toast(t('estop.sent'), 'danger');
-      }}
+      // fire on touch-down, not on lift: the stop goes out on the same frame as the press
+      onPointerDown={(e) => e.button === 0 && fire()}
+      // keyboard and assistive tech; skip the click that follows a pointer press
+      onClick={() => performance.now() - fired.current > 1000 && fire()}
     >
       <Icon name="stop" width={20} height={20} strokeWidth={2.4} />
       <span>{t('estop.short')}</span>

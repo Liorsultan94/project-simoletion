@@ -38,6 +38,39 @@ test('phone bottom sheet opens and closes', async ({ page, isMobile }) => {
   await expect(handle).toHaveAttribute('aria-expanded', 'false');
 });
 
+test('phone map: full-bleed map under glass bars, a sheet that follows a drag, a pill that slides', async ({ page, isMobile }) => {
+  test.skip(!isMobile, 'phone only');
+  await page.reload(); // start without the first-run tour bubble over the sheet
+  // the map runs under the floating top bar, and the E-STOP stays on screen
+  await expect(page.getByTestId('map-canvas')).toBeVisible();
+  expect((await page.getByTestId('map-canvas').boundingBox())!.y).toBe(0);
+  await expect(page.getByTestId('estop')).toBeInViewport();
+  await expect(page.getByTestId('sheet-head')).toBeVisible();
+
+  // a quick drag up throws the sheet open; a tap on the handle closes it
+  const sheet = page.getByTestId('sheet');
+  const handle = page.getByTestId('sheet-handle');
+  await page.waitForTimeout(500);
+  const y0 = (await sheet.boundingBox())!.y;
+  const hb = (await handle.boundingBox())!;
+  const x = hb.x + hb.width / 2;
+  await page.mouse.move(x, hb.y + 6);
+  await page.mouse.down();
+  for (let i = 1; i <= 8; i++) await page.mouse.move(x, hb.y + 6 - i * 50);
+  await page.mouse.up();
+  await expect(handle).toHaveAttribute('aria-expanded', 'true');
+  await expect.poll(async () => (await sheet.boundingBox())!.y).toBeLessThan(y0 - 300);
+  await handle.click();
+  await expect(handle).toHaveAttribute('aria-expanded', 'false');
+  await expect.poll(async () => (await sheet.boundingBox())!.y).toBeGreaterThan(y0 - 30);
+
+  // the dark pill of the 2D/3D switch sits under the chosen segment
+  const seg = page.locator('.view-seg');
+  const pill = seg.locator('.seg-pill');
+  const on = await page.getByTestId('view-2d').boundingBox();
+  await expect.poll(async () => Math.round((await pill.boundingBox())!.x)).toBe(Math.round(on!.x));
+});
+
 test('first-run tour: three bubbles, then gone for good; it can be shown again from settings', async ({ page }) => {
   await page.evaluate(() => localStorage.removeItem('fm.tour'));
   await page.reload();
