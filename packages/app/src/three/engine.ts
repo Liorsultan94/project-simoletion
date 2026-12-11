@@ -23,6 +23,31 @@ import { buildFurniture, disposeGroup } from './furniture3d';
 import { buildGround, buildSurroundings, createSky, SUN_DIR, type Ground, type Surroundings } from './environment';
 import { buildRobot, type Robot3D } from './robot3d';
 
+/** Where the automatic 3D quality level is remembered on this device. */
+export const QUALITY_KEY = 'fm.3d.quality';
+/** A frame slower than this (on average) steps the quality down [ms]. */
+const SLOW_FRAME_MS = 70;
+/** Frames faster than this (on average, for a long run) step it back up [ms]. */
+const FAST_FRAME_MS = 22;
+/** Least time between frames at each quality level [ms]. */
+const MIN_FRAME_MS = [100, 50, 25, 0];
+/** At the low quality levels the sun's shadow is redrawn this often [ms]. */
+const SHADOW_REFRESH_MS = 1500;
+const safeGet = (k: string) => { try { return localStorage.getItem(k); } catch { return null; } };
+const safeSet = (k: string, v: string) => { try { localStorage.setItem(k, v); } catch { /* ignore */ } };
+
+/** True when WebGL runs on the CPU (SwiftShader, llvmpipe and the like): far too slow for the full look. */
+export function softwareGL(r: THREE.WebGLRenderer): boolean {
+  try {
+    const gl = r.getContext();
+    const ext = gl.getExtension('WEBGL_debug_renderer_info');
+    const name = String(ext ? gl.getParameter(ext.UNMASKED_RENDERER_WEBGL) : gl.getParameter(gl.RENDERER));
+    return /swiftshader|llvmpipe|softpipe|software|microsoft basic render/i.test(name);
+  } catch {
+    return false;
+  }
+}
+
 export type CamPreset = 'broadcast' | 'top' | 'end' | 'robot';
 
 const BASE_FOV = 40;
@@ -95,6 +120,21 @@ export class StadiumEngine {
   /** Called once, after the first frames have been drawn. */
   onReady: (() => void) | null = null;
   private disposed = false;
+  /**
+   * Graphics quality, chosen automatically from how long frames take (decision 36):
+   * 3 full (ambient occlusion, soft 4K shadows, sharp), 2 no post-processing, 1 low resolution
+   * and small shadows, 0 lowest (no shadows). Remembered per device.
+   */
+  private quality = 3;
+  private maxQuality = 3;
+  private renderEma = 0;
+  private rendersAtLevel = 0;
+  private nextRenderAt = 0;
+  private shadowAt = 0;
+  private lastTick = 0;
+  private lastRendered = false;
+  /** Called when the automatic quality level changes. */
+  onQuality: ((level: number) => void) | null = null;
 
   constructor(private host: HTMLElement) {
     this.mobile = Math.min(window.innerWidth, window.innerHeight) < 600;
@@ -158,6 +198,12 @@ export class StadiumEngine {
     });
 
     if (!this.mobile) this.setupPost();
+    this.maxQuality = this.mobile ? 2 : 3;
+    const saved = Number(safeGet(QUALITY_KEY));
+    // a remembered level, else a guess: software rendering (no GPU) starts at the lowest level, so
+    // the view never has to step down through levels (a switch can recompile every shader)
+    this.quality = safeGet(QUALITY_KEY) !== null && Number.isFinite(saved) ? Math.max(0, Math.min(this.maxQuality, saved)) : softwareGL(r) ? 0 : this.maxQuality;
+    this.applyQuality();
     this.ro = new ResizeObserver(() => this.resize());
     this.ro.observe(host);
     this.resize();
@@ -295,7 +341,9 @@ export class StadiumEngine {
       this.tracks = null;
     }
     const maxTex = this.renderer.capabilities.maxTextureSize;
-    const bakePx = Math.min(maxTex, this.mobile ? 2048 : 4096);
+    // texture budget by quality level: the field bake is the biggest one-off cost of opening the view
+    const texPx = Math.min(maxTex, this.quality >= 3 ? (this.mobile ? 2048 : 4096) : this.quality === 2 ? 2048 : 1024);
+    const bakePx = texPx;
     const baked = field ? bakeField(field, layers, bakePx, look) : null;
     const aniso = this.renderer.capabilities.getMaxAnisotropy();
     let stripes;
@@ -328,7 +376,7 @@ export class StadiumEngine {
         Math.min(...pts.map((p) => p.x)) - m, Math.min(...pts.map((p) => p.y)) - m,
         Math.max(...pts.map((p) => p.x)) + m, Math.max(...pts.map((p) => p.y)) + m,
       ];
-      this.tracks = new Tracks3D(rect, Math.min(maxTex, this.mobile ? 1024 : 2048));
+      this.tracks = new Tracks3D(rect, Math.min(maxTex, 1024));
       this.scene.add(this.tracks.mesh);
     }
     if (field && this.live) {
@@ -337,7 +385,7 @@ export class StadiumEngine {
         this.fieldGroup.add(this.lines.group);
       }
       if (layers.paint) {
-        this.paint = new Paint3D(field, Math.min(maxTex, this.mobile ? 2048 : 4096));
+        this.paint = new Paint3D(field, Math.max(texPx, 2048)); // the paint keeps its 2–3 cm detail
         this.paint.update(paintLayer);
         this.fieldGroup.add(this.paint.mesh);
       }
@@ -531,7 +579,14 @@ export class StadiumEngine {
       this.dirty = true;
     }
     this.controls.update();
+    // what a frame really costs shows in the gap to the next tick (the GPU's share included)
+    if (this.lastRendered) this.measure(now - this.lastTick);
+    this.lastTick = now;
+    this.lastRendered = false;
     if (!this.dirty) return;
+    // a slow device gets breathing room between frames, so the page (and the link heartbeat to
+    // the robot) keeps running (see measure)
+    if (now < this.nextRenderAt) return;
     this.dirty = false;
     this.fitShadow();
     // far-away marker: constant-ish screen size, fades out close up
@@ -541,8 +596,57 @@ export class StadiumEngine {
       this.robot.marker.scale.setScalar(s);
       this.robot.marker.visible = this.robot.group.visible && dist > 9;
     }
-    if (this.composer) this.composer.render();
+    if (!this.renderer.shadowMap.autoUpdate && now - this.shadowAt > SHADOW_REFRESH_MS) {
+      this.shadowAt = now;
+      this.renderer.shadowMap.needsUpdate = true;
+    }
+    if (this.composer && this.quality >= 3) this.composer.render();
     else this.renderer.render(this.scene, this.camera);
+    this.lastRendered = true;
+  }
+
+  /** Current automatic quality level (0 … 3). */
+  get qualityLevel(): number {
+    return this.quality;
+  }
+
+  private measure(ms: number): void {
+    this.renderEma = this.rendersAtLevel === 0 ? ms : this.renderEma * 0.7 + ms * 0.3;
+    this.rendersAtLevel++;
+    // lower levels also cap the frame rate; a frame that took long earns the page as long again
+    this.nextRenderAt = performance.now() + Math.max(MIN_FRAME_MS[this.quality]!, ms > 40 ? ms : 0);
+    // step down after a few slow frames; step back up after a long run of fast ones
+    if (this.rendersAtLevel >= 4 && this.renderEma > SLOW_FRAME_MS && this.quality > 0) this.setQuality(this.quality - 1);
+    else if (this.rendersAtLevel >= 240 && this.renderEma < FAST_FRAME_MS && this.quality < this.maxQuality) this.setQuality(this.quality + 1);
+  }
+
+  private setQuality(q: number): void {
+    this.quality = q;
+    this.rendersAtLevel = 0;
+    safeSet(QUALITY_KEY, String(q));
+    this.applyQuality();
+    this.onQuality?.(q);
+  }
+
+  private applyQuality(): void {
+    const q = this.quality;
+    const dpr = window.devicePixelRatio || 1;
+    const ratio = q >= 3 ? Math.min(dpr, 2) : q === 2 ? Math.min(dpr, this.mobile ? 1.25 : 1.5) : q === 1 ? 1 : 0.65;
+    this.renderer.setPixelRatio(ratio);
+    this.composer?.setPixelRatio(ratio);
+    // Shadow type and the shadow on/off switch are left alone: changing either recompiles every
+    // shader, which froze slow devices for seconds. The low levels shrink the shadow map and
+    // redraw it only every SHADOW_REFRESH_MS instead.
+    const map = q >= 3 ? (this.mobile ? 1024 : 4096) : q === 2 ? (this.mobile ? 1024 : 2048) : q === 1 ? 1024 : 512;
+    this.renderer.shadowMap.autoUpdate = q >= 2;
+    this.renderer.shadowMap.needsUpdate = true;
+    if (this.sun.shadow.mapSize.x !== map) {
+      this.sun.shadow.mapSize.set(map, map);
+      this.sun.shadow.map?.dispose();
+      this.sun.shadow.map = null;
+    }
+    this.resize();
+    this.dirty = true;
   }
 
   /**

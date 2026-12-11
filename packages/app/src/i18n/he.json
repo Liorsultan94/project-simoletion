@@ -578,5 +578,7 @@
   "results.time.paint": "צביעה",
   "results.time.transit": "נסיעה בין קווים",
   "results.time.align": "יישור לפני קו",
-  "results.time.wait": "המתנה ועצירות"
+  "results.time.wait": "המתנה ועצירות",
+  "map.quality.low": "גרפיקה קלה — המכשיר איטי",
+  "map.quality.why": "התצוגה הורידה איכות אוטומטית כדי שהדף ימשיך להגיב והקשר עם הרובוט לא ייקטע"
 }

@@ -3,7 +3,7 @@ import type { Pose, Vec2 } from '@fm/core';
 import type { TrackPoint } from '../store';
 
 /** Least time between two redraws of the wheel-track texture [ms]. */
-const TRACKS_REDRAW_MS = 800;
+const TRACKS_REDRAW_MS = 1200;
 
 /**
  * Wheel tracks in 3D (world frame): pressed-grass lines drawn into one canvas texture on a plane

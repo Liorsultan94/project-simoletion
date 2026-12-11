@@ -48,6 +48,7 @@ export default function Stadium3D({ field, frame, pose, truth = null, look, laye
   const [preset, setPreset] = useState<CamPreset | null>('broadcast');
   const [failed, setFailed] = useState(false);
   const [ready, setReady] = useState(false);
+  const [quality, setQuality] = useState(3);
 
   useEffect(() => {
     const host = hostRef.current;
@@ -62,6 +63,8 @@ export default function Stadium3D({ field, frame, pose, truth = null, look, laye
       return;
     }
     engine.onPresetChange = (p) => setPreset(p);
+    engine.onQuality = (q) => setQuality(q);
+    setQuality(engine.qualityLevel);
     engine.onReady = () => {
       store.del(BOOT_KEY);
       setReady(true);
@@ -155,6 +158,11 @@ export default function Stadium3D({ field, frame, pose, truth = null, look, laye
     <>
       <div ref={hostRef} className="three-host" data-testid="map-3d" aria-label={t('map.view.3d')} />
       {!ready && <Loading3D />}
+      {ready && quality < 2 && (
+        <div className="q-badge" role="status" data-testid="quality-badge" title={t('map.quality.why')}>
+          {t('map.quality.low')}
+        </div>
+      )}
       <div className="map-tools">
         <div className="group">
           <button type="button" aria-label={t('map.zoomIn')} title={t('map.zoomIn')} onClick={() => engineRef.current?.zoom(1 / 1.5)}>
