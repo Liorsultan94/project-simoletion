@@ -944,9 +944,44 @@ button.fault.on .switch::after { inset-inline-start: auto; inset-inline-end: 2px
 .rtable tbody tr.sel { background: var(--accent-soft); }
 .rtable td.num { text-align: end; }
 .rtable .badge { display: inline-flex; align-items: center; gap: 4px; }
+/* ---- printed results report (A4) ---- */
+.print-head, .print-foot { display: none; }
 @media print {
-  .results-grid { grid-template-columns: 1fr 1fr; }
-  .rtable tbody tr { break-inside: avoid; }
+  @page { size: A4; margin: 12mm 11mm; }
+  :root, html, body, #root { height: auto; overflow: visible; background: #fff; }
+  * { print-color-adjust: exact; -webkit-print-color-adjust: exact; }
+  .app { display: block; height: auto; padding: 0; }
+  .topbar, .rail, .toasts, .estop-banner, .viz-tip, .no-print, .coach, .demo-cap { display: none !important; }
+  main.screen { overflow: visible; }
+  main.screen > * { animation: none !important; }
+  .page { max-width: none; padding: 0; gap: 10px; }
+  .card, .metric { box-shadow: none !important; break-inside: avoid; }
+  .card { padding: 12px 14px; }
+  .print-head { display: flex; align-items: flex-end; justify-content: space-between; gap: 16px; padding-bottom: 8px; border-bottom: 2px solid #191919; }
+  .print-brand { display: grid; }
+  .print-brand b { font-size: 12px; color: #666; font-weight: 600; }
+  .print-brand span { font-size: 22px; font-weight: 800; letter-spacing: -0.02em; }
+  .print-head dl { display: grid; grid-template-columns: repeat(2, auto); gap: 2px 18px; margin: 0; font-size: 11px; }
+  .print-head dl div { display: flex; gap: 6px; }
+  .print-head dt { color: #666; }
+  .print-head dd { margin: 0; font-weight: 600; }
+  .page-head h1 { display: none; }
+  .page-head p { font-size: 12px; margin: 0; }
+  .score { padding: 10px 14px; }
+  .score-num { min-width: 60px; height: 60px; font-size: 22px; border-width: 4px; }
+  .metrics { grid-template-columns: repeat(3, 1fr); gap: 6px; }
+  .metric { padding: 7px 10px; gap: 2px; border-radius: 10px; }
+  .metric .val { font-size: 17px; }
+  .metric .target { font-size: 10.5px; }
+  .metric .badge { font-size: 10px; padding: 1px 6px; }
+  .results-grid { grid-template-columns: 1fr 1fr; gap: 10px; margin-top: 0; }
+  .results-grid > :nth-child(-n + 2) { grid-column: 1 / -1; }
+  .viz-canvas.line { height: auto; }
+  .viz-canvas.map { width: 100%; height: auto; max-height: 100mm; object-fit: contain; }
+  .rtable { font-size: 11px; }
+  .rtable td, .rtable th { padding: 4px 6px; }
+  .rtable tbody tr { break-inside: avoid; background: none !important; }
+  .print-foot { display: block; font-size: 10.5px; color: #666; border-top: 1px solid #ddd; padding-top: 6px; margin: 0; }
 }
 .q-badge { position: absolute; inset-inline-start: 12px; bottom: 12px; z-index: 4; background: rgb(16 24 40 / 0.72); color: #fff; font-size: 12px; padding: 5px 10px; border-radius: 999px; pointer-events: auto; backdrop-filter: blur(6px); }
 

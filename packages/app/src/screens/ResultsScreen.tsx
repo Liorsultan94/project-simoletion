@@ -1,6 +1,6 @@
 import type { MissionResults } from '@fm/sim';
 import { useApp } from '../store';
-import { t, type StringKey } from '../i18n';
+import { t, tk, type StringKey } from '../i18n';
 import { Icon } from '../components/Icon';
 import { useMemo, useState } from 'react';
 import { primitiveLength } from '@fm/core';
@@ -58,15 +58,64 @@ export function ResultsScreen() {
   const checks = r ? METRICS.map((m) => m.get(r)).filter((v): v is NonNullable<typeof v> => v !== null) : [];
   const passed = checks.filter((v) => v.ok).length;
   const worst = rows.length ? rows.reduce((a, b) => (b.rms > a.rms ? b : a)) : null;
+  const tpl = useApp((s) => s.fieldTemplate);
+  const sim = useApp((s) => s.transport.kind === 'sim');
+  const seed = useApp((s) => s.config.sim.seed);
+  // when these results came in; shown on the printed report
+  const at = useMemo(() => new Date(), [r]);
 
   return (
     <div className="page" data-testid="screen-results">
+      {r && (
+        <header className="print-head" data-testid="print-head">
+          <div className="print-brand">
+            <b>{t('app.title')}</b>
+            <span>{t('results.print.title')}</span>
+          </div>
+          <dl>
+            <div>
+              <dt>{t('results.print.field')}</dt>
+              <dd>
+                {field ? tk(`field.tpl.${tpl}`) : '—'}
+                {field && (
+                  <>
+                    {' · '}
+                    <span className="num">{`${field.length.toFixed(1)}×${field.width.toFixed(1)}`}</span> {t('unit.m')}
+                  </>
+                )}
+              </dd>
+            </div>
+            <div>
+              <dt>{t('results.print.date')}</dt>
+              <dd className="num">{at.toLocaleString('he-IL', { dateStyle: 'short', timeStyle: 'short' })}</dd>
+            </div>
+            <div>
+              <dt>{t('results.print.source')}</dt>
+              <dd>
+                {sim ? t('results.print.sim') : t('results.print.robot')}
+                {sim && (
+                  <>
+                    {' · '}
+                    {t('results.print.seed')} <span className="num">{seed}</span>
+                  </>
+                )}
+              </dd>
+            </div>
+            <div>
+              <dt>{t('results.print.lines')}</dt>
+              <dd>
+                <span className="num">{Math.round(r.lineLen)}</span> {t('unit.m')} · <span className="num">{mmss(r.timeS)}</span>
+              </dd>
+            </div>
+          </dl>
+        </header>
+      )}
       <div className="page-head">
         <div>
           <h1>{t('results.title')}</h1>
           <p>{r ? t('results.done', { len: Math.round(r.lineLen) }) : t('results.note')}</p>
         </div>
-        <button type="button" className="btn sm" disabled={!r} onClick={() => window.print()}>
+        <button type="button" className="btn sm no-print" disabled={!r} onClick={() => window.print()} data-testid="export-pdf">
           <Icon name="download" /> {t('results.exportPdf')}
         </button>
       </div>
@@ -188,6 +237,7 @@ export function ResultsScreen() {
           )}
         </div>
       )}
+      {r && <p className="print-foot">{t('results.print.foot')}</p>}
     </div>
   );
 }

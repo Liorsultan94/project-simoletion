@@ -98,6 +98,16 @@ test('a finished mission opens a detailed results screen: score, heat map, per-l
   expect(await rows.count()).toBeGreaterThanOrEqual(4);
   await rows.first().click();
   await expect(rows.first()).toHaveAttribute('aria-selected', 'true');
+
+  // the printed report: a header with the field and date, no app chrome
+  await expect(page.getByTestId('print-head')).toBeHidden();
+  await page.emulateMedia({ media: 'print' });
+  await expect(page.getByTestId('print-head')).toBeVisible();
+  await expect(page.getByTestId('print-head')).toContainText('דוח סימון מגרש');
+  await expect(page.locator('.topbar')).toBeHidden();
+  await expect(page.getByTestId('export-pdf')).toBeHidden();
+  await expect(page.getByTestId('error-map')).toBeVisible();
+  await page.emulateMedia({ media: 'screen' });
 });
 
 test('presentation demo: one button runs scan, field, plan and marking, with a caption, then opens the results', async ({ page, isMobile }) => {
