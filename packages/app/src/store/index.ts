@@ -9,6 +9,7 @@ import type { Transport } from '../transport/Transport';
 import { NullTransport } from '../transport/NullTransport';
 import { SimTransport } from '../transport/SimTransport';
 import { t, tk } from '../i18n';
+import { alert, alertKind } from '../ui/alerts';
 import { paintLayer } from '../canvas/paintLayer';
 import type { MissionResults } from '@fm/sim';
 
@@ -274,6 +275,11 @@ export const useApp = create<AppState>((set, get) => ({
       }),
       tr.on('event', (ev) => {
         set((s) => ({ events: [...s.events.slice(-(EVENTS_MAX - 1)), ev] }));
+        const kind = alertKind(ev);
+        if (kind) {
+          const text = tk(`event.${ev.code}`);
+          alert(kind, text === `event.${ev.code}` ? ev.message : text);
+        }
         if (ev.code === 'mission.done' && ev.data) set({ results: ev.data as MissionResults });
         if (ev.code === 'mission.ready') set({ results: null });
         if (ev.code === 'paint.refilled') {

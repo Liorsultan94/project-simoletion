@@ -76,3 +76,29 @@ test('night mode: settings switch the whole app to dark, and it is kept on reloa
   await expect(page.locator('html')).toHaveAttribute('data-theme', 'light');
   await expect(page.getByTestId('estop')).toBeVisible();
 });
+
+test('field alerts: a fault vibrates the phone; the vibration can be switched off in settings', async ({ page }) => {
+  await page.addInitScript(() => {
+    const w = window as unknown as { __vib: number[][] };
+    w.__vib = [];
+    Object.defineProperty(navigator, 'vibrate', { configurable: true, value: (p: number[]) => (w.__vib.push(p), true) });
+  });
+  await page.reload(); // the init script runs on the next load
+  await expect(page.getByTestId('main-action')).toBeEnabled({ timeout: 12_000 });
+  await page.getByTestId('estop').click();
+  // the button's own short tap, then the fault alert
+  const vib = () => page.evaluate(() => (window as unknown as { __vib: number[][] }).__vib);
+  await expect.poll(async () => (await vib()).at(-1)).toEqual([400, 150, 400, 150, 400]);
+  const n = (await vib()).length;
+  await page.getByTestId('main-action').click(); // release the E-STOP
+
+  await page.goto('/#config');
+  await expect(page.getByTestId('alerts-sound')).toBeChecked();
+  await expect(page.getByTestId('alerts-vibrate')).toBeChecked();
+  await expect(page.getByTestId('alerts-notify')).not.toBeChecked();
+  await page.getByTestId('alerts-vibrate').uncheck();
+  await page.getByTestId('alerts-test').click();
+  expect((await vib()).length).toBe(n);
+  await page.reload();
+  await expect(page.getByTestId('alerts-vibrate')).not.toBeChecked();
+});

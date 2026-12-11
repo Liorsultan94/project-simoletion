@@ -12,8 +12,10 @@ import './styles.css';
 import { App } from './App';
 import { useApp } from './store';
 import { initTheme } from './ui/theme';
+import { unlockAudioOnTap } from './ui/alerts';
 
 initTheme();
+unlockAudioOnTap();
 
 createRoot(document.getElementById('root')!).render(
   <StrictMode>

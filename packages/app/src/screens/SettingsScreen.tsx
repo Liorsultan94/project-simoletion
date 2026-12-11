@@ -6,6 +6,7 @@ import { t, tk } from '../i18n';
 import { Icon } from '../components/Icon';
 import { Soon } from '../components/Soon';
 import { setThemePref, themePref, type ThemePref } from '../ui/theme';
+import { alert, alertSettings, saveAlertSettings, type AlertSettings } from '../ui/alerts';
 import { CONFIG_SECTIONS, CONFIG_UNITS, getPath, numericLeaves, patchFromPath } from '../config/meta';
 
 function ConfigRow({ path, value }: { path: string; value: number }) {
@@ -152,6 +153,7 @@ export function SettingsScreen() {
       </div>
 
       <ThemeCard />
+      <AlertsCard />
 
       <section className="card tour-card">
         <h2>{t('tour.settings')}</h2>
@@ -289,6 +291,55 @@ function ThemeCard() {
           </button>
         ))}
       </div>
+    </section>
+  );
+}
+
+/** Sound, vibration and system notifications for faults, an empty tank and a finished job (decision 42). */
+function AlertsCard() {
+  const [s, setS] = useState<AlertSettings>(alertSettings);
+  const [perm, setPerm] = useState(() => (typeof Notification === 'undefined' ? 'unsupported' : Notification.permission));
+  const change = (patch: Partial<AlertSettings>) => {
+    const next = { ...s, ...patch };
+    setS(next);
+    saveAlertSettings(next);
+  };
+  const rows: { key: keyof AlertSettings; label: string }[] = [
+    { key: 'sound', label: t('alerts.sound') },
+    { key: 'vibrate', label: t('alerts.vibrate') },
+    { key: 'notify', label: t('alerts.notify') },
+  ];
+  return (
+    <section className="card alerts-card" data-testid="alerts-card">
+      <h2>{t('alerts.title')}</h2>
+      <p className="muted">{t('alerts.hint')}</p>
+      <div className="alert-rows">
+        {rows.map((r) => (
+          <label key={r.key} className="layer-row">
+            <span className="nm">{r.label}</span>
+            <input
+              type="checkbox"
+              className="toggle"
+              checked={s[r.key]}
+              disabled={r.key === 'notify' && perm === 'unsupported'}
+              data-testid={`alerts-${r.key}`}
+              onChange={async (e) => {
+                const on = e.target.checked;
+                if (r.key === 'notify' && on && typeof Notification !== 'undefined' && Notification.permission !== 'granted') {
+                  const p = await Notification.requestPermission();
+                  setPerm(p);
+                  if (p !== 'granted') return;
+                }
+                change({ [r.key]: on });
+              }}
+            />
+          </label>
+        ))}
+      </div>
+      {perm === 'denied' && <p className="muted sm">{t('alerts.denied')}</p>}
+      <button type="button" className="btn sm" data-testid="alerts-test" onClick={() => alert('fault', t('alerts.testText'), s)}>
+        {t('alerts.test')}
+      </button>
     </section>
   );
 }
