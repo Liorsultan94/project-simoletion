@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { useApp } from '../store';
 import { t } from '../i18n';
 import { Icon } from '../components/Icon';
+import { TANK_EMPTY_L } from '../store/mission';
 import { LiveMiniMap } from '../components/LiveMiniMap';
 
 /** Map a knob offset in the unit disc to (v, ω). Up = forward, right = clockwise (ω < 0). */
@@ -252,6 +253,11 @@ function SprayControl({ allowed }: { allowed: boolean }) {
         <span className="drive-pill small num" dir="ltr" data-testid="drive-tank">
           {tank.toFixed(2)} L
         </span>
+        {tank < TANK_EMPTY_L + 0.01 && (
+          <button type="button" className="drive-pill small refill" onClick={() => send({ type: 'paint.refill' })} data-testid="drive-refill">
+            <Icon name="droplet" width={14} height={14} /> {t('act.refill')}
+          </button>
+        )}
       </div>
       <div className="spray-row">
         <div className="spray-side">

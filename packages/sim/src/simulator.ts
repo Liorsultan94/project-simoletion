@@ -228,6 +228,18 @@ export class Simulator {
           this.tankEmptySent = false;
         }
         return;
+      case 'paint.refill': {
+        if (!['IDLE', 'PLANNED', 'PAUSED', 'FAULT', 'DONE'].includes(this.state)) {
+          return this.emit('warn', 'refill.moving', 'Stop the robot before refilling');
+        }
+        const cap = this.config.paint.tankVolumeL;
+        const l = Math.min(cap, Math.max(0, cmd.liters ?? cap));
+        this.paint.tankL = l; // the operator poured the paint in (truth)
+        this.tankEst = l; // and told the robot the new level
+        this.tankEmptySent = false;
+        this.emit('info', 'paint.refilled', `Tank refilled to ${l.toFixed(1)} L`);
+        return;
+      }
       case 'paint.flush':
         if (this.state !== 'IDLE' || !(cmd.seconds > 0)) return;
         this.paint.pumpOn = true;
@@ -349,6 +361,8 @@ export class Simulator {
           return;
         }
         if (this.state === 'PAUSED' && this.exec) {
+          // an empty tank would pause the job again at once: refill first
+          if (this.tankEst < 0.1) return this.emit('warn', 'resume.tankEmpty', 'The tank is empty');
           this.exec.restartItem();
           this.state = 'READY';
           this.emit('info', 'mission.resumed', 'Resumed');

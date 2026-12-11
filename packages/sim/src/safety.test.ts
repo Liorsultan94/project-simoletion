@@ -132,4 +132,35 @@ describe('safety (spec ch. 12)', () => {
     expect(sim.state).toBe('IDLE');
     expect(sim.paint.pumpOn).toBe(false);
   });
+
+  it('empty tank: PAUSED with the valve shut; RESUME is refused until the tank is refilled, then the job finishes', () => {
+    const sim = marking(cfg({ paint: { initialL: 0.5 } }));
+    for (let t = 0; t < 120 && sim.state === 'MARKING'; t += 0.5) sim.runFor(0.5);
+    expect(sim.state).toBe('PAUSED');
+    sim.runFor(0.3); // solenoid close delay
+    expect(sim.paint.valveOpen).toBe(false);
+    expect(codes(sim)).toContain('fault.tank_empty');
+    const painted = sim.telemetry().mission!.paintedLen;
+    sim.handle({ type: 'mission.resume' });
+    expect(sim.state).toBe('PAUSED');
+    expect(codes(sim)).toContain('resume.tankEmpty');
+
+    sim.handle({ type: 'paint.refill' });
+    expect(sim.telemetry().paint.tankL).toBeCloseTo(base.paint.tankVolumeL, 6);
+    expect(sim.paint.tankL).toBeCloseTo(base.paint.tankVolumeL, 6);
+    expect(codes(sim)).toContain('paint.refilled');
+    sim.handle({ type: 'mission.resume' });
+    expect(sim.state).toBe('READY');
+    for (let t = 0; t < 900 && sim.state !== 'DONE'; t += 1) sim.runFor(1);
+    expect(sim.state).toBe('DONE');
+    expect(sim.telemetry().mission!.paintedLen).toBeGreaterThan(painted + 50);
+    expect(sim.results()!.coverage).toBeGreaterThan(0.95);
+  });
+
+  it('refill is refused while the robot drives', () => {
+    const sim = marking();
+    sim.handle({ type: 'paint.refill', liters: 2 });
+    expect(codes(sim)).toContain('refill.moving');
+    expect(sim.telemetry().paint.tankL).toBeGreaterThan(5);
+  });
 });

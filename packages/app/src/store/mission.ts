@@ -4,7 +4,10 @@ import { useActiveField } from './field';
 export const STEPS = ['scan', 'field', 'plan', 'mark', 'results'] as const;
 export type Step = (typeof STEPS)[number];
 
-export type ActionKind = 'scan' | 'stopScan' | 'goField' | 'plan' | 'start' | 'pause' | 'resume' | 'results' | 'reset';
+export type ActionKind = 'scan' | 'stopScan' | 'goField' | 'plan' | 'start' | 'pause' | 'refill' | 'resume' | 'results' | 'reset';
+
+/** Below this the robot pauses the job for a refill (spec ch. 12) [L]. */
+export const TANK_EMPTY_L = 0.1;
 
 export interface MissionView {
   done: Record<Step, boolean>;
@@ -43,6 +46,7 @@ export function useMission(): MissionView {
   let action: ActionKind;
   if (estop) action = 'reset';
   else if (state === 'MARKING') action = 'pause';
+  else if (state === 'PAUSED' && tel !== null && tel.paint.tankL < TANK_EMPTY_L + 0.01) action = 'refill';
   else if (state === 'PAUSED' || state === 'FAULT') action = 'resume';
   else if (state === 'SCANNING') action = 'stopScan';
   else if (current === 'scan') action = 'scan';
@@ -51,7 +55,7 @@ export function useMission(): MissionView {
   else if (current === 'mark') action = 'start';
   else action = 'results';
 
-  const needsLink = action === 'scan' || action === 'stopScan' || action === 'plan' || action === 'start' || action === 'pause' || action === 'resume';
+  const needsLink = action === 'scan' || action === 'stopScan' || action === 'plan' || action === 'start' || action === 'pause' || action === 'refill' || action === 'resume';
   // the scan steers by RTK: wait for FIXED
   const rtkReady = action !== 'scan' || tel?.gnss.fix === 2;
   return { done, current, index, action, enabled: (!needsLink || connected) && rtkReady };

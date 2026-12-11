@@ -43,6 +43,11 @@ export type Command =
   | { type: 'paint.flush'; seconds: number }
   /** Manual spray while driving with the joystick (IDLE only; decision 17). */
   | { type: 'paint.spray'; on: boolean }
+  /**
+   * The operator refilled the tank by hand (spec ch. 12: an empty tank pauses the job "to refill").
+   * Allowed while the robot stands still; `liters` is the level now, default a full tank.
+   */
+  | { type: 'paint.refill'; liters?: number }
   | { type: 'config.set'; patch: DeepPartial<Config> }
   | { type: 'calib.start'; kind: 'wheelRadius' | 'trackWidth' | 'nozzleOffset' }
   // simulation only (ignored by the real robot)

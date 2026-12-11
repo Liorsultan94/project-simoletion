@@ -4,7 +4,7 @@ import { t, tk } from '../i18n';
 import { Icon, type IconName } from './Icon';
 
 const ICON: Record<ActionKind, IconName> = {
-  scan: 'search', stopScan: 'stop', goField: 'field', plan: 'ruler', start: 'play', pause: 'pause', resume: 'play', results: 'results', reset: 'reset',
+  scan: 'search', stopScan: 'stop', goField: 'field', plan: 'ruler', start: 'play', pause: 'pause', refill: 'droplet', resume: 'play', results: 'results', reset: 'reset',
 };
 
 /** The one big button: always says what to do next. */
@@ -31,13 +31,14 @@ export function MainAction({ compact = false }: { compact?: boolean }) {
       case 'plan': return send({ type: 'mission.plan' });
       case 'start': return send({ type: 'mission.start' });
       case 'pause': return send({ type: 'mission.pause' });
+      case 'refill': return send({ type: 'paint.refill' });
       case 'resume': return send({ type: 'mission.resume' });
       case 'results': return go('results');
       case 'reset': return reset();
     }
   };
 
-  const tone = m.action === 'pause' || m.action === 'stopScan' ? 'amber' : m.action === 'reset' ? 'danger-solid' : 'primary';
+  const tone = m.action === 'pause' || m.action === 'stopScan' || m.action === 'refill' ? 'amber' : m.action === 'reset' ? 'danger-solid' : 'primary';
   return (
     <div className={`main-action ${compact ? 'compact' : ''}`}>
       <button type="button" className={`btn big ${tone}`} disabled={!m.enabled} onClick={run} data-testid="main-action">

@@ -857,6 +857,7 @@ button.fault.on .switch::after { inset-inline-start: auto; inset-inline-end: 2px
 .drive-pill.ready .dot { background: #12b76a; }
 .drive-pill.building .dot { background: #f79009; }
 .drive-pill.spraying { background: #facc15; }
+.drive-pill.refill { border: 0; cursor: pointer; background: var(--amber, #f79009); color: #fff; font-weight: 700; display: inline-flex; align-items: center; gap: 5px; pointer-events: auto; }
 .drive-pill.spraying .dot { background: #101828; }
 .drive-modes { background: rgb(255 255 255 / 0.94); box-shadow: 0 6px 18px -8px rgb(0 0 0 / 0.5); }
 .drive-locked {

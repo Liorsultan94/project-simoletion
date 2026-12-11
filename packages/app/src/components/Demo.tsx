@@ -60,6 +60,8 @@ export function DemoDirector() {
         case 'start':
           st.setSpeed(DEMO_SPEED);
           return st.send({ type: 'mission.start' });
+        case 'refill':
+          return st.send({ type: 'paint.refill' });
         case 'resume':
           return st.send({ type: 'mission.resume' });
         case 'results':

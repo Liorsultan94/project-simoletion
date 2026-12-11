@@ -276,6 +276,12 @@ export const useApp = create<AppState>((set, get) => ({
         set((s) => ({ events: [...s.events.slice(-(EVENTS_MAX - 1)), ev] }));
         if (ev.code === 'mission.done' && ev.data) set({ results: ev.data as MissionResults });
         if (ev.code === 'mission.ready') set({ results: null });
+        if (ev.code === 'paint.refilled') {
+          // the "tank empty" warning no longer holds
+          const empty = t('event.fault.tank_empty');
+          set((s) => ({ toasts: s.toasts.filter((x) => x.text !== empty) }));
+          get().toast(t('event.paint.refilled'), 'ok');
+        }
         if (ev.level !== 'info' && ev.code !== 'estop') {
           const text = tk(`event.${ev.code}`);
           get().toast(text === `event.${ev.code}` ? ev.message : text, ev.level === 'fault' ? 'danger' : 'warn');
