@@ -31,3 +31,14 @@ try {
   /* storage unavailable */
 }
 if (link !== 'none') useApp.getState().connectSim();
+
+// Save the app for use with no network (built app only; a page that may not register one simply skips it).
+if (import.meta.env.PROD && 'serviceWorker' in navigator) {
+  window.addEventListener('load', () => {
+    try {
+      navigator.serviceWorker.register('./sw.js').catch(() => {});
+    } catch {
+      /* not allowed here (a sandboxed preview, a private window): the app works online as before */
+    }
+  });
+}
