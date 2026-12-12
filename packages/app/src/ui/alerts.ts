@@ -87,6 +87,20 @@ export function unlockAudioOnTap(): void {
 /** Last alert, for tests and the settings preview. */
 export const lastAlert: { kind: AlertKind | null; at: number } = { kind: null, at: 0 };
 
+/**
+ * A light tick under the finger when a control lands on a stop (the sheet snapping). Follows the
+ * vibration setting, and never cuts short an alert pattern that is still running.
+ */
+export function tick(s: AlertSettings = alertSettings()): boolean {
+  if (!s.vibrate || typeof navigator.vibrate !== 'function') return false;
+  if (Date.now() - lastAlert.at < 3000) return false;
+  try {
+    return navigator.vibrate(8);
+  } catch {
+    return false;
+  }
+}
+
 export function alert(kind: AlertKind, text: string, s: AlertSettings = alertSettings()): void {
   lastAlert.kind = kind;
   lastAlert.at = Date.now();

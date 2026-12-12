@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { t } from '../i18n';
 import { animateSpring, nearest, projectRelease, rubberBand } from '../ui/spring';
+import { tick } from '../ui/alerts';
 
 /** Gap kept between the top of the open sheet and the map controls above it [px]. */
 const TOP_GAP = 8;
@@ -75,6 +76,7 @@ export function BottomSheet({ head, peek, children }: { head: ReactNode; peek: R
   useEffect(() => () => cancel.current(), []);
 
   const go = (to: 'peek' | 'mid' | 'full', v = 0) => {
+    if (to !== target.current) tick();
     target.current = to;
     setOpen(to !== 'peek');
     setSettled(false);
