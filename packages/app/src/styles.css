@@ -1223,6 +1223,8 @@ button.fault.on .switch::after { inset-inline-start: auto; inset-inline-end: 2px
   .drive-pill, .drive-modes, .round-btn:not(.on) {
     background: var(--glass-bg); -webkit-backdrop-filter: var(--glass-blur); backdrop-filter: var(--glass-blur);
   }
+  /* on dark glass the text turns light (the yellow "spraying" and amber "refill" pills keep theirs) */
+  .drive-pill:not(.spraying):not(.refill), .round-btn:not(.on) { color: var(--text); }
 }
 
 /* the page itself can take focus so a keyboard can scroll it (axe: scrollable-region-focusable) */
