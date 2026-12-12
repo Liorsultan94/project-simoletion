@@ -1104,50 +1104,50 @@ button.fault.on .switch::after { inset-inline-start: auto; inset-inline-end: 2px
 
 @media (max-width: 959px) {
   /* the map runs under the top bar and the tab bar, which float over it as glass */
-  .app.on-map { position: relative; grid-template-rows: minmax(0, 1fr); grid-template-areas: 'main'; }
-  .app.on-map .topbar, .app.on-map .rail { grid-area: auto; position: absolute; }
-  .app.on-map main.screen { grid-area: main; }
+  .app { position: relative; grid-template-rows: minmax(0, 1fr); grid-template-areas: 'main'; }
+  .app .topbar, .app .rail { grid-area: auto; position: absolute; }
+  .app main.screen { grid-area: main; }
 
-  .app.on-map .topbar {
+  .app .topbar {
     top: 0; inset-inline: 0; z-index: 20;
     padding: calc(var(--safe-t) + 14px) 12px 0; gap: 8px;
     background: none; border: 0; pointer-events: none;
   }
-  .app.on-map .topbar > * { pointer-events: auto; }
-  .app.on-map .top-title { display: none; }
-  .app.on-map .top-chips {
+  .app .topbar > * { pointer-events: auto; }
+  .app .top-title { display: none; }
+  .app .top-chips {
     flex: 1; min-width: 0; height: 50px; padding: 0 7px; gap: 6px; border-radius: 25px; overflow: hidden;
     background: var(--glass-bg); -webkit-backdrop-filter: var(--glass-blur); backdrop-filter: var(--glass-blur);
     box-shadow: 0 8px 28px -10px rgb(0 0 0 / 0.35), var(--glass-edge);
   }
-  .app.on-map .top-chips [data-testid='chip-rtk'] { order: -2; height: 36px; border-radius: 18px; padding: 0 11px; font-weight: 600; font-size: 13px; }
-  .app.on-map .top-chips [data-testid='gauge-tank'] { order: -1; }
-  .app.on-map .top-chips .gauge-chip { height: 36px; border-radius: 18px; padding: 0 10px; }
-  .app.on-map .top-chips .gauge-chip:not(.warn):not(.bad) { background: #fff; border-color: #eaecf0; }
-  .app.on-map .top-chips .gauge-chip b { font-size: 13.5px; }
-  .app.on-map .top-chips .chip.state-badge { height: 36px; border-radius: 18px; }
-  .app.on-map .estop {
+  .app .top-chips [data-testid='chip-rtk'] { order: -2; height: 36px; border-radius: 18px; padding: 0 11px; font-weight: 600; font-size: 13px; }
+  .app .top-chips [data-testid='gauge-tank'] { order: -1; }
+  .app .top-chips .gauge-chip { height: 36px; border-radius: 18px; padding: 0 10px; }
+  .app .top-chips .gauge-chip:not(.warn):not(.bad) { background: #fff; border-color: #eaecf0; }
+  .app .top-chips .gauge-chip b { font-size: 13.5px; }
+  .app .top-chips .chip.state-badge { height: 36px; border-radius: 18px; }
+  .app .estop {
     height: 50px; min-width: 76px; padding: 0 14px; border-radius: 25px; font-size: 14px; letter-spacing: 0.02em;
     box-shadow: 0 8px 22px -8px rgb(255 59 48 / 0.8);
   }
-  .app.on-map .estop svg { display: none; }
-  .app.on-map .estop-banner {
+  .app .estop svg { display: none; }
+  .app .estop-banner {
     top: calc(var(--safe-t) + 74px); left: 12px; right: 12px; transform: none;
     justify-content: space-between; min-height: 46px; padding: 6px 8px 6px 16px; border-radius: 23px;
     white-space: normal;
   }
-  .app.on-map .estop-banner .btn { border-radius: 17px; }
+  .app .estop-banner .btn { border-radius: 17px; }
 
   /* floating glass tab bar */
-  .app.on-map .rail {
+  .app .rail {
     bottom: calc(var(--safe-b) + 14px); inset-inline: 14px; z-index: 20;
     height: 62px; padding: 0 6px; border: 0; border-radius: 31px;
     display: flex; align-items: center; justify-content: space-around;
     background: var(--glass-bg); -webkit-backdrop-filter: var(--glass-blur); backdrop-filter: var(--glass-blur);
     box-shadow: 0 8px 28px -10px rgb(0 0 0 / 0.35), var(--glass-edge);
   }
-  .app.on-map .rail .tab { flex: 1; height: 50px; max-width: 64px; border-radius: 22px; gap: 2px; font-weight: 600; color: var(--text-2); }
-  .app.on-map .rail .tab[aria-current='page'] { color: #0a84ff; background: rgb(10 132 255 / 0.12); }
+  .app .rail .tab { flex: 1; height: 50px; max-width: 64px; border-radius: 22px; gap: 2px; font-weight: 600; color: var(--text-2); }
+  .app .rail .tab[aria-current='page'] { color: #0a84ff; background: rgb(10 132 255 / 0.12); }
 
   /* the speed and view controls under the top bar */
   .map-page.phone .map-top {
@@ -1183,7 +1183,7 @@ button.fault.on .switch::after { inset-inline-start: auto; inset-inline-end: 2px
   .map-page.phone .layers-menu.compact .badge-dot { position: absolute; top: 4px; right: 2px; min-width: 16px; height: 16px; font-size: 10px; }
   .map-page.phone .layers-menu.compact .layers-pop { top: 0; left: calc(100% + 10px); right: auto; inset-inline-start: auto; }
   .map-page.phone .demo-cap { top: calc(var(--safe-t) + 128px); bottom: auto; }
-  .app.on-map ~ .toasts, .app.on-map .toasts { top: calc(var(--safe-t) + 128px); }
+  .app .toasts { top: calc(var(--safe-t) + 128px); }
 }
 
 /* press feedback: things shrink a touch while held */
@@ -1198,7 +1198,27 @@ button.fault.on .switch::after { inset-inline-start: auto; inset-inline-end: 2px
   :root[data-theme='dark'] .map-page.phone .seg button { color: var(--text); }
   :root[data-theme='dark'] .map-page.phone .seg .seg-pill { background: var(--text); }
   :root[data-theme='dark'] .map-page.phone .seg.has-pill button[aria-selected='true'] { color: var(--bg); }
-  :root[data-theme='dark'] .app.on-map .top-chips .gauge-chip:not(.warn):not(.bad) { background: var(--surface-2); border-color: var(--line); }
+  :root[data-theme='dark'] .app .top-chips .gauge-chip:not(.warn):not(.bad) { background: var(--surface-2); border-color: var(--line); }
   :root[data-theme='dark'] .sheet-handle i { background: rgb(235 235 245 / 0.3); }
   :root[data-theme='dark'] .sh-ring .track { stroke: rgb(235 235 245 / 0.18); }
+}
+
+/* ---------- the glass bars on every phone screen (decision 45) ---------- */
+@media (max-width: 959px) {
+  /* pages scroll under the floating bars; a soft fade keeps the top capsule readable over them */
+  .app:not(.immersive) main.screen { padding-top: calc(var(--safe-t) + 70px); padding-bottom: calc(var(--safe-b) + 92px); scroll-padding-top: calc(var(--safe-t) + 70px); }
+  .app:not(.immersive) .topbar::before {
+    content: ''; position: absolute; z-index: -1; inset: 0 0 -22px; pointer-events: none;
+    background: linear-gradient(var(--bg) 0%, color-mix(in srgb, var(--bg) 85%, transparent) 55%, transparent);
+  }
+  .app:not(.immersive) .rail::after { content: none; }
+  /* drive: its own controls clear the top capsule and the tab bar */
+  .app.immersive .drive-top { top: calc(var(--safe-t) + 74px); }
+  .app.immersive .drive-locked { top: calc(var(--safe-t) + 128px); }
+  .app.immersive .drive-full .mini-map.full .mini-read { top: calc(var(--safe-t) + 124px); }
+  .app.immersive .drive-bottom { bottom: calc(var(--safe-b) + 90px); }
+  .app.immersive .drive-keys { display: none; }
+  .drive-pill, .drive-modes, .round-btn:not(.on) {
+    background: var(--glass-bg); -webkit-backdrop-filter: var(--glass-blur); backdrop-filter: var(--glass-blur);
+  }
 }
