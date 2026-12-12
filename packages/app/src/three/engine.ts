@@ -13,6 +13,7 @@ import { bakeField } from './bake';
 import { buildLines, type Lines3D } from './lines3d';
 import { Paint3D } from './paint3d';
 import { Mist3D, siteMesh, Tracks3D } from './live3d';
+import { buildStadium3D, type Stadium3D } from './stadium3d';
 import type { TrackPoint } from '../store';
 
 /** Least time between two uploads of the sprayed-paint texture [ms]. */
@@ -85,6 +86,7 @@ export class StadiumEngine {
   /** Live map in the simulator: the real grass area (world polygon) on bare soil. */
   site: Vec2[] | null = null;
   private siteMesh: THREE.Mesh | null = null;
+  private stadium: Stadium3D | null = null;
   private tracks: Tracks3D | null = null;
   private mist = new Mist3D();
   private sky: THREE.Object3D | null = null;
@@ -330,6 +332,11 @@ export class StadiumEngine {
       this.surroundings.dispose();
       this.surroundings = null;
     }
+    if (this.stadium) {
+      this.scene.remove(this.stadium.group);
+      this.stadium.dispose();
+      this.stadium = null;
+    }
     if (this.siteMesh) {
       this.scene.remove(this.siteMesh);
       this.siteMesh.geometry.dispose();
@@ -367,6 +374,8 @@ export class StadiumEngine {
     if (onSoil && this.ground.turf) {
       this.siteMesh = siteMesh(this.site!, this.ground.turf);
       this.scene.add(this.siteMesh);
+      this.stadium = buildStadium3D(this.site!, Math.min(texPx, 2048), aniso);
+      if (this.stadium) this.scene.add(this.stadium.group);
     }
     if (this.live && field) {
       // wheel tracks: anywhere on the field, the grass area and a margin round them

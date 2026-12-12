@@ -207,6 +207,10 @@ export interface Textures {
   wear: HTMLCanvasElement;
   /** Net mesh (white cords on transparent), 1 m tile. */
   net: WorldTile;
+  /** Neutral fine grain (light and dark specks) for man-made surfaces: track, concrete, seats; 2 m tile. */
+  grain: WorldTile;
+  /** Neutral soft blotches for the same surfaces seen from afar, 24 m tile. */
+  blotch: WorldTile;
 }
 
 let cache: Textures | null = null;
@@ -259,7 +263,12 @@ export function getTextures(): Textures {
   const soil = soilTile(512, 4, rng);
   const soilFar = colorize(fbm(512, rng, [5, 14, 40, 120], [0.8, 0.6, 0.45, 0.4]), [104, 82, 56, 0.5], [176, 150, 112, 0.42], 1.2);
 
+  const grain = colorize(fbm(512, rng, [64, 160, 256], [0.7, 0.7, 0.6]), [0, 0, 0, 0.16], [255, 255, 255, 0.12], 2.2);
+  const blotch = colorize(fbm(512, rng, [4, 11, 30], [0.9, 0.6, 0.4]), [0, 0, 0, 0.12], [255, 255, 255, 0.08], 1.4);
+
   cache = {
+    grain: { img: grain, metres: 2 },
+    blotch: { img: blotch, metres: 24 },
     sward: { img: sward, metres: 8 },
     soil: { img: soil, metres: 4 },
     soilFar: { img: soilFar, metres: 32 },

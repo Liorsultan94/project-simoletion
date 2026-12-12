@@ -1,6 +1,7 @@
 import type { FieldDef, FieldFrame, Furniture, MissionPlan, Pose, Primitive, SiteRect, Vec2 } from '@fm/core';
 import { applyWorldTransform, screenToWorld, type Camera } from './camera';
 import { getTextures, worldPattern } from './textures';
+import { drawStadium, stadiumGeom } from './stadium2d';
 import { drawRobot, type RobotLook } from './robot2d';
 import type { PaintLayer } from './paintLayer';
 
@@ -143,11 +144,14 @@ function drawTurf(ctx: CanvasRenderingContext2D, cam: Camera, vp: Viewport, scen
 
   const ground = scene.ground && scene.ground.length >= 3 ? scene.ground : null;
   if (ground) {
-    ctx.fillStyle = 'rgb(140, 114, 82)';
-    ctx.fillRect(b.x0, b.y0, bw, bh);
-    fillPattern(ctx, worldPattern(ctx, tex.soilFar), 1, b.x0, b.y0, bw, bh);
-    // pebbles only once they are big enough to read as pebbles
-    fillPattern(ctx, worldPattern(ctx, tex.soil), smooth(14, 60, cam.scale), b.x0, b.y0, bw, bh);
+    // the simulated site sits in a stadium: the grass ends at the running track
+    const g = stadiumGeom(ground);
+    if (g) drawStadium(ctx, cam, b, g);
+    else {
+      ctx.fillStyle = 'rgb(140, 114, 82)';
+      ctx.fillRect(b.x0, b.y0, bw, bh);
+      fillPattern(ctx, worldPattern(ctx, tex.soilFar), 1, b.x0, b.y0, bw, bh);
+    }
     ctx.save();
     ctx.beginPath();
     ground.forEach((p, i) => (i ? ctx.lineTo(p.x, p.y) : ctx.moveTo(p.x, p.y)));
@@ -235,10 +239,10 @@ function drawTurf(ctx: CanvasRenderingContext2D, cam: Camera, vp: Viewport, scen
     ground.forEach((p, i) => (i ? ctx.lineTo(p.x, p.y) : ctx.moveTo(p.x, p.y)));
     ctx.closePath();
     ctx.lineJoin = 'round';
-    ctx.strokeStyle = 'rgba(40, 30, 15, 0.28)';
+    ctx.strokeStyle = 'rgba(30, 15, 10, 0.30)';
     ctx.lineWidth = Math.max(0.12, 3 * px);
     ctx.stroke();
-    ctx.strokeStyle = 'rgba(110, 150, 60, 0.45)';
+    ctx.strokeStyle = 'rgba(120, 165, 70, 0.55)';
     ctx.lineWidth = Math.max(0.04, 1.2 * px);
     ctx.stroke();
   }

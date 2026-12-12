@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import type { FieldDef, FieldFrame, Pose, Vec2 } from '@fm/core';
 import type { TrackPoint } from '../store';
 import type { Layers } from '../canvas/scene2d';
@@ -32,6 +32,8 @@ interface Props {
   spraying?: boolean;
   /** The view could not run: show the 2D map instead. */
   onFail?: () => void;
+  /** Extra buttons for the zoom group (the phone puts the layers menu there). */
+  tools?: ReactNode;
 }
 
 const PRESETS: { key: CamPreset; icon: IconName }[] = [
@@ -42,7 +44,7 @@ const PRESETS: { key: CamPreset; icon: IconName }[] = [
 ];
 
 /** 3D stadium view of the map (decision 14). Loaded lazily: three.js is only fetched when this view is opened. */
-export default function Stadium3D({ field, frame, pose, truth = null, look, layers, live = false, paintVersion = 0, site = null, tracks, spraying = false, onFail }: Props) {
+export default function Stadium3D({ field, frame, pose, truth = null, look, layers, live = false, paintVersion = 0, site = null, tracks, spraying = false, onFail, tools }: Props) {
   const hostRef = useRef<HTMLDivElement>(null);
   const engineRef = useRef<StadiumEngine | null>(null);
   const [preset, setPreset] = useState<CamPreset | null>('broadcast');
@@ -171,6 +173,7 @@ export default function Stadium3D({ field, frame, pose, truth = null, look, laye
           <button type="button" aria-label={t('map.zoomOut')} title={t('map.zoomOut')} onClick={() => engineRef.current?.zoom(1.5)}>
             <Icon name="minus" />
           </button>
+          {tools}
         </div>
         <div className="group" role="group" aria-label={t('map.cam')}>
           {PRESETS.map((p) => (

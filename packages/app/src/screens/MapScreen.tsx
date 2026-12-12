@@ -129,11 +129,13 @@ export function MapScreen() {
 
   const fit = useCallback(() => {
     const narrow = vpRef.current.w < 600;
-    const pad = narrow ? { top: 64, bottom: 200, side: 56 } : { top: 60, bottom: 24, side: 64 };
+    // phone: keep clear of the floating controls above and the sheet below
+    const pad = narrow ? { top: 132, bottom: 262, side: 56 } : { top: 60, bottom: 24, side: 64 };
     if (field) camRef.current = fitCamera(field, fieldFrame, vpRef.current, pad);
     else if (site) camRef.current = fitPoints(site.corners, vpRef.current, pad, 0);
-    else camRef.current = fitPoints([...scanBoundary, pose], vpRef.current, pad, 24);
-  }, [field, fieldFrame, site, scanBoundary, pose.x, pose.y]);
+    // before the scan, the whole grass of the simulated stadium is in view, not just the robot
+    else camRef.current = fitPoints([...scanBoundary, pose, ...(simSite ?? [])], vpRef.current, pad, 24);
+  }, [field, fieldFrame, site, scanBoundary, pose.x, pose.y, simSite]);
   /** What the camera was last fitted to: the field, the scanned site, or the area being scanned. */
   const fitKey = field ?? site ?? null;
 
@@ -282,6 +284,7 @@ export function MapScreen() {
             tracks={{ pts: tracks, now: tel?.t ?? 0, fadeS: TRACK_FADE_S, halfTrack: config.robot.trackWidth / 2 }}
             spraying={!!tel?.paint.valveOpen && (tel?.paint.flowLmin ?? 0) > 0}
             onFail={() => setViewMode('2d')}
+            tools={wide ? undefined : layersMenu}
           />
         </Suspense>
       )}
@@ -302,11 +305,6 @@ export function MapScreen() {
       </div>
       <DemoCaption />
 
-      {!wide && view === '3d' && (
-        <div className="map-tools">
-          <div className="group">{layersMenu}</div>
-        </div>
-      )}
       {view === '2d' && (
         <div className="map-tools">
           <div className="group">
