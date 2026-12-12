@@ -67,6 +67,7 @@ export default function Stadium3D({ field, frame, pose, truth = null, look, laye
     engine.onPresetChange = (p) => setPreset(p);
     engine.onQuality = (q) => setQuality(q);
     setQuality(engine.qualityLevel);
+    engine.onStarted = () => store.del(BOOT_KEY);
     engine.onReady = () => {
       store.del(BOOT_KEY);
       setReady(true);

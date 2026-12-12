@@ -118,9 +118,14 @@ export class StadiumEngine {
   /** Called once when WebGL is lost or a frame throws; the view should fall back to 2D. */
   onFail: ((why: string) => void) | null = null;
   private failed = false;
+  /** Shaders for the current scene are compiled (see precompile); until then nothing is drawn. */
+  private warm = false;
+  private compileSeq = 0;
   private frames = 0;
   /** Called once, after the first frames have been drawn. */
   onReady: (() => void) | null = null;
+  /** The first warm-up frame drew: the GPU took the scene, so a reload is no longer a crash. */
+  onStarted: (() => void) | null = null;
   private disposed = false;
   /**
    * Graphics quality, chosen automatically from how long frames take (decision 36):
@@ -156,6 +161,7 @@ export class StadiumEngine {
     r.domElement.setAttribute('data-testid', 'map-3d-canvas');
     host.appendChild(r.domElement);
     this.renderer = r;
+    r.debug.checkShaderErrors = false;
 
     this.camera.up.set(0, 0, 1);
     const sky = createSky();
@@ -214,7 +220,7 @@ export class StadiumEngine {
       this.raf = requestAnimationFrame(loop);
       try {
         this.tick();
-        if (++this.frames === 3) this.onReady?.();
+        if (this.lastRendered && ++this.frames === 3) this.onReady?.();
       } catch (err) {
         this.fail(err instanceof Error ? err.message : String(err));
       }
@@ -421,6 +427,96 @@ export class StadiumEngine {
     this.shadowKey = '';
     this.dirty = true;
     if (fieldChanged) this.setPreset(this.preset === 'robot' ? 'robot' : this.preset, true);
+    this.precompile();
+  }
+
+  /**
+   * Compile the scene's shaders off the main thread where the browser can (parallel shader
+   * compile), before the first frame draws them. A single blocking compile can freeze the page
+   * for seconds on a weak or GPU-less device, and the robot stops when the app's heartbeat
+   * stops (spec ch. 12, watchdog).
+   */
+  private precompile(): void {
+    const seq = ++this.compileSeq;
+    this.warm = false;
+    void this.warmUp(seq);
+  }
+
+  private async warmUp(seq: number): Promise<void> {
+    const live = () => seq === this.compileSeq && !this.failed;
+    const pause = () => new Promise<void>((res) => setTimeout(res, 0));
+    try {
+      const r = this.renderer;
+      // issue every compile at once: the GPU process works on them in the background
+      r.compile(this.scene, this.camera);
+      // then wait for them one at a time (reading a program's uniforms waits for its link), with a
+      // break after each slow one so timers, input and the heartbeat still run
+      const progs = (r.info.programs ?? []) as unknown as { getUniforms(): unknown }[];
+      for (const p of progs) {
+        if (!live()) return;
+        const t = performance.now();
+        p.getUniforms();
+        if (performance.now() - t > 8) await pause();
+      }
+      // big textures (the field bake, the stadium) upload one per break as well
+      const seen = new Set<THREE.Texture>();
+      this.scene.traverse((o) => {
+        const m = (o as THREE.Mesh).material as THREE.Material | THREE.Material[] | undefined;
+        for (const mat of Array.isArray(m) ? m : m ? [m] : []) {
+          const map = (mat as THREE.MeshStandardMaterial).map;
+          if (map) seen.add(map);
+        }
+      });
+      for (const tex of seen) {
+        if (!live()) return;
+        const t = performance.now();
+        r.initTexture(tex);
+        if (performance.now() - t > 8) await pause();
+      }
+      // last, draw the scene a few objects at a time: drivers (and software GL) finish a shader
+      // only when it first draws, so each short frame takes on just one new material
+      await this.revealInSteps(live, pause);
+    } catch {
+      /* a failed warm-up only means the first frame does the work */
+    }
+    if (!live()) return;
+    this.warm = true;
+    this.dirty = true;
+  }
+
+  private async revealInSteps(live: () => boolean, pause: () => Promise<void>): Promise<void> {
+    const r = this.renderer;
+    const items: { o: THREE.Object3D; was: boolean; key: string }[] = [];
+    this.scene.traverse((o) => {
+      const m = (o as THREE.Mesh).material as THREE.Material | THREE.Material[] | undefined;
+      if (!m) return;
+      const key = (Array.isArray(m) ? m : [m]).map((x) => x.uuid).join('+');
+      items.push({ o, was: o.visible, key });
+    });
+    if (items.length === 0) return;
+    for (const it of items) it.o.visible = false;
+    const seen = new Set<string>();
+    const deadline = performance.now() + 20_000;
+    const px = new Uint8Array(4);
+    try {
+      for (const it of items) {
+        if (!live()) return;
+        it.o.visible = it.was;
+        if (!it.was || seen.has(it.key)) continue;
+        seen.add(it.key);
+        const t = performance.now();
+        r.shadowMap.needsUpdate = true;
+        r.render(this.scene, this.camera);
+        // read one pixel back: this waits for the step's GPU work, so it is not all paid at once later
+        const gl = r.getContext();
+        gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, px);
+        this.onStarted?.();
+        if (performance.now() > deadline) break;
+        if (performance.now() - t > 8) await pause();
+      }
+    } finally {
+      for (const it of items) it.o.visible = it.was;
+    }
   }
 
   /** New sprayed paint arrived (or a tile dried a little more). */
@@ -596,6 +692,7 @@ export class StadiumEngine {
     // a slow device gets breathing room between frames, so the page (and the link heartbeat to
     // the robot) keeps running (see measure)
     if (now < this.nextRenderAt) return;
+    if (!this.warm) return;
     this.dirty = false;
     this.fitShadow();
     // far-away marker: constant-ish screen size, fades out close up
