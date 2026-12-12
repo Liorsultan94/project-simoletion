@@ -27,7 +27,7 @@ export function App() {
     <div className={`app ${screen === 'map' || screen === 'drive' ? 'immersive' : ''} ${screen === 'map' ? 'on-map' : ''}`}>
       <Dock />
       <StatusBar />
-      <main className={`screen screen-${screen}`} key={screen}>
+      <main className={`screen screen-${screen}`} key={screen} tabIndex={0}>
         <EStopBanner />
         <ErrorBoundary resetKey={screen}>
           <Current />

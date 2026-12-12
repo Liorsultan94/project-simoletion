@@ -14,7 +14,7 @@ export function SpeedControl() {
     <div className="seg speed" role="radiogroup" aria-label={t('map.speed')} title={t('map.speed')} dir="ltr" data-testid="speed">
       <SegPill sel={scale} />
       {STEPS.map((x) => (
-        <button key={x} type="button" role="radio" aria-checked={scale === x} aria-selected={scale === x} className="num" onClick={() => setSpeed(x)} data-testid={`speed-${x}`}>
+        <button key={x} type="button" role="radio" aria-checked={scale === x} className="num" onClick={() => setSpeed(x)} data-testid={`speed-${x}`}>
           ×{x}
         </button>
       ))}

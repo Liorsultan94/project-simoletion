@@ -280,7 +280,6 @@ function ThemeCard() {
             type="button"
             role="radio"
             aria-checked={pref === o}
-            aria-selected={pref === o}
             data-testid={`theme-${o}`}
             onClick={() => {
               setPref(o);

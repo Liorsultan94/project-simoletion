@@ -28,7 +28,7 @@ export function EStopButton() {
       type="button"
       className={`estop ${latched ? 'latched' : ''}`}
       data-testid="estop"
-      aria-label={t('estop.label')}
+      aria-label={`${t('estop.short')} – ${t('estop.label')}`}
       title={t('estop.label')}
       // fire on touch-down, not on lift: the stop goes out on the same frame as the press
       onPointerDown={(e) => e.button === 0 && fire()}

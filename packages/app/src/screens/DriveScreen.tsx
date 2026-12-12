@@ -143,7 +143,7 @@ export function DriveScreen() {
         </div>
         <div className="seg drive-modes" role="radiogroup" aria-label={t('drive.mode')}>
           {MODES.map((m) => (
-            <button key={m.key} type="button" role="radio" aria-checked={mode === m.key} aria-selected={mode === m.key} className={mode === m.key ? 'on' : ''} onClick={() => setMode(m.key)} data-testid={`drive-mode-${m.key}`}>
+            <button key={m.key} type="button" role="radio" aria-checked={mode === m.key} className={mode === m.key ? 'on' : ''} onClick={() => setMode(m.key)} data-testid={`drive-mode-${m.key}`}>
               {m.icon && <span aria-hidden>{m.icon} </span>}
               {t(`drive.mode.${m.key}`)}
             </button>
@@ -163,6 +163,7 @@ export function DriveScreen() {
           ref={padRef}
           className={`joystick glass ${active ? 'active' : ''} ${allowed ? '' : 'locked'}`}
           data-testid="joystick"
+          role="group"
           aria-label={t('drive.hold')}
           onPointerDown={(e) => {
             (e.target as Element).setPointerCapture(e.pointerId);

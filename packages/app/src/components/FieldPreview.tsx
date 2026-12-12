@@ -39,5 +39,6 @@ export function FieldPreview({ field, className, pad = 10, label }: { field: Fie
     return () => ro.disconnect();
   }, [field, pad]);
 
-  return <canvas ref={ref} className={className} role="img" aria-label={label} />;
+  // without a label it is decoration (the button around it names it)
+  return label ? <canvas ref={ref} className={className} role="img" aria-label={label} /> : <canvas ref={ref} className={className} aria-hidden="true" />;
 }
