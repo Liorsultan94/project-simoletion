@@ -151,7 +151,17 @@ test('a finished mission opens a detailed results screen: score, heat map, per-l
   await expect(page.locator('.topbar')).toBeHidden();
   await expect(page.getByTestId('export-pdf')).toBeHidden();
   await expect(page.getByTestId('error-map')).toBeVisible();
+  await expect(page.getByTestId('run-history')).toBeHidden(); // not in the printed report
   await page.emulateMedia({ media: 'screen' });
+
+  // the job is kept in the run history, also after a reload
+  const hist = page.getByTestId('run-history');
+  await expect(hist.locator('tbody tr')).toHaveCount(1);
+  await expect(hist).toContainText('מיני כדורגל');
+  await page.reload();
+  await expect(page.getByTestId('run-history').locator('tbody tr')).toHaveCount(1);
+  await page.getByRole('button', { name: 'מחיקת ההיסטוריה' }).click();
+  await expect(page.getByTestId('run-history')).toBeHidden();
 });
 
 test('presentation demo: one button runs scan, field, plan and marking, with a caption, then opens the results', async ({ page, isMobile }) => {

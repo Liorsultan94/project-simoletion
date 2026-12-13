@@ -15,6 +15,7 @@ import { alert, alertKind } from '../ui/alerts';
 import { paintLayer } from '../canvas/paintLayer';
 import type { MissionResults } from '@fm/sim';
 import type { Zone } from '@fm/core';
+import { addRun, loadRuns, runFrom, saveRuns, type RunRecord } from './runs';
 import { accumulate, loadMaint, saveMaint, serviced, type Maint, type ServiceId } from './maint';
 
 let maintSavedT = 0;
@@ -135,6 +136,9 @@ interface AppState {
   planMission(): void;
   /** No-go zones, field frame (decision 57); kept between visits, cleared by a new scan. */
   zones: Zone[];
+  /** Finished jobs, newest first (decision 59), kept in the browser. */
+  runs: RunRecord[];
+  clearRuns(): void;
   /** Maintenance counters (decision 58), kept in the browser. */
   maint: Maint;
   service(id: ServiceId): void;
@@ -328,7 +332,11 @@ export const useApp = create<AppState>((set, get) => ({
           const text = tk(`event.${ev.code}`, eventParams(ev));
           alert(kind, text === `event.${ev.code}` ? ev.message : text);
         }
-        if (ev.code === 'mission.done' && ev.data) set({ results: ev.data as MissionResults });
+        if (ev.code === 'mission.done' && ev.data) {
+          const runs = addRun(get().runs, runFrom(ev.data as MissionResults, get().fieldTemplate, get().transport.kind === 'sim'));
+          saveRuns(runs);
+          set({ results: ev.data as MissionResults, runs });
+        }
         if (ev.code === 'mission.ready') set({ results: null });
         if (ev.code === 'paint.refilled') {
           // the "tank empty" warning no longer holds
@@ -430,6 +438,11 @@ export const useApp = create<AppState>((set, get) => ({
   planMission: () => {
     const { skipIds: skip, zones } = get();
     get().send({ type: 'mission.plan', ...(skip.length ? { skip } : {}), ...(zones.length ? { zones } : {}) });
+  },
+  runs: loadRuns(),
+  clearRuns: () => {
+    set({ runs: [] });
+    saveRuns([]);
   },
   maint: loadMaint(),
   service: (id) => {

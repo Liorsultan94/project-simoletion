@@ -8,6 +8,7 @@ import { useActiveField } from '../store/field';
 import { lineGroups, lineName } from '../components/LinesList';
 import { ErrorAlong, ErrorMap, TimeSplitBar } from '../components/ResultsCharts';
 import { lineRows } from './lineRows';
+import { bestIndex } from '../store/runs';
 
 interface Metric {
   key: StringKey;
@@ -283,7 +284,56 @@ export function ResultsScreen() {
           )}
         </div>
       )}
+      <RunHistory />
       {r && <p className="print-foot">{t('results.print.foot')}</p>}
     </div>
+  );
+}
+
+/** Earlier jobs, newest first (decision 59): one quiet table, the most accurate run marked. */
+function RunHistory() {
+  const runs = useApp((s) => s.runs);
+  if (!runs.length) return null;
+  const best = runs.length > 1 ? bestIndex(runs) : -1;
+  return (
+    <section className="card no-print" data-testid="run-history">
+      <div className="card-head">
+        <h2>{t('runs.title')}</h2>
+        <button type="button" className="link-btn" onClick={() => useApp.getState().clearRuns()}>
+          {t('runs.clear')}
+        </button>
+      </div>
+      <div className="table-wrap">
+        <table className="rtable">
+          <thead>
+            <tr>
+              <th>{t('runs.when')}</th>
+              <th>{t('runs.field')}</th>
+              <th>{t('results.lines.len')}</th>
+              <th>{t('runs.time')}</th>
+              <th>RMS</th>
+              <th>{t('results.metric.coverage')}</th>
+              <th>{t('runs.paint')}</th>
+            </tr>
+          </thead>
+          <tbody>
+            {runs.map((x, i) => (
+              <tr key={x.at + ':' + i} className={i === best ? 'row-best' : ''}>
+                <td className="num">{new Date(x.at).toLocaleString('he-IL', { dateStyle: 'short', timeStyle: 'short' })}</td>
+                <td>
+                  {tk(`field.tpl.${x.tpl}`)}
+                  {i === best && <span className="best-tag">{t('runs.best')}</span>}
+                </td>
+                <td className="num">{Math.round(x.lineLen)} m</td>
+                <td className="num">{mmss(x.timeS)}</td>
+                <td className="num">{cm(x.rms)}</td>
+                <td className="num">{(x.coverage * 100).toFixed(1)}%</td>
+                <td className="num">{x.paintL.toFixed(2)} L</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+    </section>
   );
 }
