@@ -803,5 +803,18 @@
   "event.resume.batteryLow": "הסוללה עדיין חלשה — החליפו אותה",
   "event.battery.swapped": "הסוללה הוחלפה — אפשר להמשיך",
   "event.swap.moving": "עצרו את הרובוט לפני החלפת סוללה",
-  "event.plan.nothing": "כל הקווים הוצאו — סמנו לפחות קו אחד"
+  "event.plan.nothing": "כל הקווים הוצאו — סמנו לפחות קו אחד",
+  "cfg.safety.obstacleRangeM": "טווח חיישן מכשולים",
+  "cfg.safety.obstacleFovDeg": "זווית חיישן מכשולים",
+  "cfg.safety.obstacleSlowM": "מרחק האטה לפני מכשול",
+  "cfg.safety.obstacleStopM": "מרחק עצירה לפני מכשול",
+  "cfg.safety.obstacleClearS": "המתנה אחרי שהדרך התפנתה",
+  "map.obstacle.add": "הצבת מכשול לפני הרובוט (סימולציה)",
+  "map.obstacle.clear": "הסרת המכשולים",
+  "hint.obstacle": "יש מכשול לפני הרובוט. הוא עצר וימשיך לבד כשהדרך תתפנה.",
+  "event.obstacle.stop": "מכשול לפני הרובוט — עצר",
+  "event.obstacle.clear": "הדרך התפנתה — ממשיך",
+  "event.resume.obstacle": "יש מכשול בדרך — הרובוט ימשיך לבד כשיתפנה",
+  "event.sim.obstacle.ahead": "הוצב מכשול לפני הרובוט",
+  "event.sim.obstacle.clear": "המכשולים הוסרו"
 }

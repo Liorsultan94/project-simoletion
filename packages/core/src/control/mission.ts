@@ -122,9 +122,11 @@ export class MissionExecutor {
    */
   restartItem(): void {
     if (this.homeTarget) {
-      // back from home: the next item starts with a transit from here
-      this.homeTarget = null;
-      this.atHome = false;
+      // back from home: the next item starts with a transit from here; stopped on the way: carry on home
+      if (this.atHome) {
+        this.homeTarget = null;
+        this.atHome = false;
+      }
       this.phase = null;
       this.paintedLen = this.doneLen;
       return;

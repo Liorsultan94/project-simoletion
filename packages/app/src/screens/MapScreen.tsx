@@ -117,6 +117,7 @@ export function MapScreen() {
   const planIndex = tel?.mission && tel.state !== 'DONE' ? tel.mission.itemIndex : tel?.state === 'DONE' ? 1e9 : -1;
   const paintVersion = useApp((s) => s.paintVersion);
   const field = useActiveField();
+  const hasObstacle = useApp((s) => (s.telemetry?.truth?.obstacles?.length ?? 0) > 0);
   // lines left out of this job are not drawn on the 2D map (decision 54); the camera still frames the whole field
   const skipIds = useApp((s) => s.skipIds);
   const drawField = useMemo(() => {
@@ -190,6 +191,8 @@ export function MapScreen() {
       if (!c || !ctx || vpRef.current.w === 0) return;
       renderScene(ctx, camRef.current, vpRef.current, {
         field: drawField, frame: fieldFrame, robot: pose, truth: tel?.truth ?? null, trail: scanning ? null : trail, paint: paintLayer, plan, planIndex, sigma: tel?.ekf ? Math.max(tel.ekf.sigmaX, tel.ekf.sigmaY) : undefined, look, layers: eng ? { ...layers, engineer: true } : layers, highlight,
+        obstacles: tel?.truth?.obstacles ?? null,
+        beam: tel?.range !== undefined ? { x0: config.robot.casterOffsetX, half: (config.safety.obstacleFovDeg * Math.PI) / 360, d: tel.range } : null,
         scan: {
           boundary: scanBoundary, site, active: scanning,
           // the right-hand grass detector, body (0, -sideM)
@@ -204,7 +207,7 @@ export function MapScreen() {
       });
       drawOverlay(ctx, camRef.current, vpRef.current);
     });
-  }, [drawField, fieldFrame, layers, highlight, trail, tracks, plan, planIndex, site, scanBoundary, scanning, tel?.ekf?.sigmaX, paintVersion, pose.x, pose.y, pose.theta, tel?.truth, look.state, look.tank, config, engView]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [drawField, fieldFrame, layers, highlight, trail, tracks, plan, planIndex, site, scanBoundary, scanning, tel?.ekf?.sigmaX, paintVersion, pose.x, pose.y, pose.theta, tel?.truth, look.state, look.tank, config, engView, tel?.truth?.obstacles, tel?.range]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const fit = useCallback(() => {
     const narrow = vpRef.current.w < 600;
@@ -374,6 +377,7 @@ export function MapScreen() {
             onFail={() => setViewMode('2d')}
             tools={wide ? undefined : layersMenu}
             xrayData={xrayData}
+            obstacles={tel?.truth?.obstacles ?? null}
           />
         </Suspense>
       )}
@@ -425,6 +429,19 @@ export function MapScreen() {
             <button type="button" className={eng ? 'on' : ''} aria-pressed={eng} aria-label={t('map.engineer')} title={t('map.engineer')} onClick={toggleEng} data-testid="eng-btn">
               <Icon name="scope" />
             </button>
+            {isSim && wide && (
+              <button
+                type="button"
+                className={hasObstacle ? 'on' : ''}
+                aria-pressed={hasObstacle}
+                aria-label={t(hasObstacle ? 'map.obstacle.clear' : 'map.obstacle.add')}
+                title={t(hasObstacle ? 'map.obstacle.clear' : 'map.obstacle.add')}
+                onClick={() => useApp.getState().send({ type: 'sim.obstacle', action: hasObstacle ? 'clear' : 'ahead' })}
+                data-testid="obstacle-btn"
+              >
+                <Icon name="cone" />
+              </button>
+            )}
             {wide && followBtn}
           </div>
         </div>

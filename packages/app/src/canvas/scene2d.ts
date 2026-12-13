@@ -58,6 +58,10 @@ export interface Scene {
   spraying?: boolean;
   /** Sim time, for the mist's flicker. */
   t?: number;
+  /** Simulated obstacles (world, decision 56). */
+  obstacles?: ReadonlyArray<{ x: number; y: number; r: number }> | null;
+  /** Front distance sensor: where it sits on the body, half its cone and the reading [m]. */
+  beam?: { x0: number; half: number; d: number } | null;
   /**
    * Simulator only (truth, for rendering): the real grass area as a world polygon. Outside it the
    * ground is bare soil, so the edge the scan looks for can be seen.
@@ -630,8 +634,56 @@ export function renderScene(ctx: CanvasRenderingContext2D, cam: Camera, vp: View
     ctx.stroke();
     ctx.restore();
   }
+  if (scene.obstacles?.length) drawObstacles(ctx, cam, scene.obstacles);
+  if (scene.layers.robot && scene.robot && scene.beam) drawBeam(ctx, scene.robot, scene.beam);
   if (scene.layers.robot && scene.robot) drawRobot(ctx, cam, vp, scene.robot, scene.look);
   if (scene.layers.engineer && scene.eng) drawEngineer(ctx, cam, vp, scene.eng);
+}
+
+/** Training cones seen from above: orange with a white band, a soft shadow. */
+function drawObstacles(ctx: CanvasRenderingContext2D, cam: Camera, obs: ReadonlyArray<{ x: number; y: number; r: number }>): void {
+  const px = 1 / cam.scale;
+  ctx.save();
+  for (const o of obs) {
+    const r = Math.max(o.r, 5 * px);
+    ctx.beginPath();
+    ctx.arc(o.x + 0.04, o.y - 0.04, r * 1.05, 0, Math.PI * 2);
+    ctx.fillStyle = 'rgba(0, 0, 0, 0.25)';
+    ctx.fill();
+    ctx.beginPath();
+    ctx.arc(o.x, o.y, r, 0, Math.PI * 2);
+    ctx.fillStyle = '#f97316';
+    ctx.fill();
+    ctx.beginPath();
+    ctx.arc(o.x, o.y, r * 0.62, 0, Math.PI * 2);
+    ctx.strokeStyle = '#ffffff';
+    ctx.lineWidth = r * 0.22;
+    ctx.stroke();
+    ctx.beginPath();
+    ctx.arc(o.x, o.y, r * 0.22, 0, Math.PI * 2);
+    ctx.fillStyle = '#c2410c';
+    ctx.fill();
+  }
+  ctx.restore();
+}
+
+/** The front sensor's cone out to what it sees: a faint amber wedge. */
+function drawBeam(ctx: CanvasRenderingContext2D, pose: Pose, b: { x0: number; half: number; d: number }): void {
+  const c = Math.cos(pose.theta);
+  const s = Math.sin(pose.theta);
+  const ox = pose.x + c * b.x0;
+  const oy = pose.y + s * b.x0;
+  ctx.save();
+  ctx.beginPath();
+  ctx.moveTo(ox, oy);
+  ctx.arc(ox, oy, Math.max(0.05, b.d), pose.theta - b.half, pose.theta + b.half);
+  ctx.closePath();
+  const g = ctx.createRadialGradient(ox, oy, 0, ox, oy, Math.max(0.05, b.d));
+  g.addColorStop(0, 'rgba(253, 176, 34, 0.45)');
+  g.addColorStop(1, 'rgba(253, 176, 34, 0.08)');
+  ctx.fillStyle = g;
+  ctx.fill();
+  ctx.restore();
 }
 
 /**

@@ -106,3 +106,30 @@ test('drive screen: full-screen map, speed modes, hold-to-spray', async ({ page 
   await page.mouse.up();
   await expect(hold).toHaveAttribute('aria-pressed', 'false');
 });
+
+test('obstacles: a cone can be put in front of the robot and taken away; driving into it is blocked', async ({ page, isMobile }) => {
+  test.skip(isMobile, 'a simulation tool on the computer layout (the phone tools are full)');
+  await page.evaluate(() => localStorage.setItem('fm.map.view', '2d'));
+  await page.goto('/#map');
+  const btn = page.getByTestId('obstacle-btn');
+  await expect(btn).toHaveAttribute('aria-pressed', 'false', { timeout: 10_000 });
+  await btn.click();
+  await expect(btn).toHaveAttribute('aria-pressed', 'true');
+  // manual driving towards it stops short (keyboard: desktop)
+  await page.goto('/#drive');
+  await expect(page.locator('.mini-read')).toBeVisible();
+  {
+    const start = await pose(page);
+    await page.keyboard.down('ArrowUp');
+    await page.waitForTimeout(7000);
+    await page.keyboard.up('ArrowUp');
+    await page.waitForTimeout(800);
+    const end = await pose(page);
+    const moved = Math.hypot(end.u - start.u, end.v - start.v);
+    expect(moved).toBeGreaterThan(0.3);
+    expect(moved).toBeLessThan(1.6); // the cone stands 2 m ahead of the chassis
+  }
+  await page.goto('/#map');
+  await page.getByTestId('obstacle-btn').click();
+  await expect(page.getByTestId('obstacle-btn')).toHaveAttribute('aria-pressed', 'false');
+});

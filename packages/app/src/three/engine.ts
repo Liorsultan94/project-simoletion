@@ -578,6 +578,44 @@ export class StadiumEngine {
     }
   }
 
+  private obstacleGroup: THREE.Group | null = null;
+  private obstacleKey = '';
+
+  /** Simulated obstacles as training cones (world, decision 56). */
+  setObstacles(list: ReadonlyArray<{ x: number; y: number; r: number }>): void {
+    const key = list.map((o) => `${o.x.toFixed(3)},${o.y.toFixed(3)},${o.r}`).join(';');
+    if (key === this.obstacleKey) return;
+    this.obstacleKey = key;
+    if (this.obstacleGroup) {
+      this.scene.remove(this.obstacleGroup);
+      disposeGroup(this.obstacleGroup);
+      this.obstacleGroup = null;
+    }
+    this.dirty = true;
+    if (list.length === 0) return;
+    const g = new THREE.Group();
+    const orange = new THREE.MeshStandardMaterial({ color: 0xf97316, roughness: 0.55 });
+    const white = new THREE.MeshStandardMaterial({ color: 0xf8fafc, roughness: 0.5 });
+    for (const o of list) {
+      const h = o.r * 2.8;
+      const cone = new THREE.Mesh(new THREE.ConeGeometry(o.r * 0.9, h, 28, 1, true), orange);
+      cone.rotation.x = Math.PI / 2;
+      cone.position.set(o.x, o.y, h / 2 + 0.02);
+      const band = new THREE.Mesh(new THREE.CylinderGeometry(o.r * 0.5, o.r * 0.62, h * 0.16, 28, 1, true), white);
+      band.rotation.x = Math.PI / 2;
+      band.position.set(o.x, o.y, h * 0.52);
+      const foot = new THREE.Mesh(new THREE.BoxGeometry(o.r * 2.2, o.r * 2.2, 0.03), orange);
+      foot.position.set(o.x, o.y, 0.015);
+      for (const m of [cone, band, foot]) {
+        m.castShadow = true;
+        m.receiveShadow = true;
+        g.add(m);
+      }
+    }
+    this.obstacleGroup = g;
+    this.scene.add(g);
+  }
+
   setRobot(pose: Pose, look: RobotLook, show: boolean, truth: Pose | null, showTruth: boolean): void {
     const g = look.geo;
     const gk = `${g.length},${g.width},${g.trackWidth},${g.wheelRadius},${g.casterOffsetX}`;

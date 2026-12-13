@@ -25,7 +25,7 @@ export const CONFIG_UNITS: Record<string, string> = {
   'control.maxCrossTrackSpray': 'm', 'control.faultCrossTrack': 'm',
   'planner.turnPenaltyS': 's', 'planner.mergeTolM': 'm', 'planner.minArcR': 'm',
   'safety.geofenceMarginM': 'm', 'safety.watchdogS': 's', 'safety.rtkLossS': 's',
-  'safety.hAccMaxM': 'm', 'safety.abLengthTolM': 'm', 'safety.homeReserveL': 'L', 'safety.homeVolt': 'V',
+  'safety.hAccMaxM': 'm', 'safety.abLengthTolM': 'm', 'safety.homeReserveL': 'L', 'safety.homeVolt': 'V', 'safety.obstacleRangeM': 'm', 'safety.obstacleFovDeg': '°', 'safety.obstacleSlowM': 'm', 'safety.obstacleStopM': 'm', 'safety.obstacleClearS': 's',
   'sim.physicsHz': 'Hz', 'sim.telemetryHz': 'Hz', 'sim.timeScale': '×', 'sim.rtkFixAfterS': 's',
   'sim.site.x': 'm', 'sim.site.y': 'm', 'sim.site.heading': 'rad', 'sim.site.length': 'm', 'sim.site.width': 'm',
   'sim.site.edgeNoiseM': 'm',

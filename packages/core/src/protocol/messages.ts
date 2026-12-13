@@ -55,7 +55,9 @@ export type Command =
   | { type: 'calib.start'; kind: 'wheelRadius' | 'trackWidth' | 'nozzleOffset' }
   // simulation only (ignored by the real robot)
   | { type: 'sim.control'; action: 'play' | 'pause' | 'step' | 'reset'; timeScale?: number; seed?: number }
-  | { type: 'sim.fault'; fault: FaultId; on: boolean; params?: Record<string, number> };
+  | { type: 'sim.fault'; fault: FaultId; on: boolean; params?: Record<string, number> }
+  /** Put an obstacle 2 m in front of the robot, or take them all away (decision 56). */
+  | { type: 'sim.obstacle'; action: 'ahead' | 'clear' };
 
 export type GnssFix = 0 | 1 | 2; // NONE, FLOAT, FIXED
 
@@ -75,6 +77,8 @@ export interface Telemetry {
     crossTrack: number; paintedLen: number; etaS: number;
     /** Gone back to where the job started for paint or a battery (decision 55). */
     home?: { state: 'going' | 'docked'; reason: 'tank' | 'battery' };
+    /** Stopped for an obstacle; carries on by itself once the way is clear (decision 56). */
+    obstacle?: true;
   };
   /** Pose EKF health (spec ch. 8). */
   ekf?: {
@@ -100,7 +104,9 @@ export interface Telemetry {
     rtk?: { x: number; y: number };
   };
   /** SIMULATION ONLY. */
-  truth?: { x: number; y: number; theta: number };
+  truth?: { x: number; y: number; theta: number; /** simulated obstacles (world), for drawing */ obstacles?: { x: number; y: number; r: number }[] };
+  /** Front distance sensor: distance to the nearest thing in its cone [m]; absent when nothing is seen (decision 56). */
+  range?: number;
 }
 
 export interface EventMsg {

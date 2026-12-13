@@ -69,7 +69,12 @@
     "abLengthTolM": 0.1,
     "autoHome": true,
     "homeReserveL": 0.3,
-    "homeVolt": 25.7
+    "homeVolt": 25.7,
+    "obstacleRangeM": 2.0,
+    "obstacleFovDeg": 30,
+    "obstacleSlowM": 1.5,
+    "obstacleStopM": 0.6,
+    "obstacleClearS": 2.0
   },
   "sim": {
     "physicsHz": 200,

@@ -88,6 +88,15 @@ export const configSchema = z.object({
     homeReserveL: nonneg,
     /** Battery voltage below which the robot goes back before the next line [V] (~30 %). */
     homeVolt: pos,
+    /** Front distance sensor (decision 56): range [m] and full cone angle [deg]. */
+    obstacleRangeM: pos,
+    obstacleFovDeg: pos,
+    /** On the way to a line: slow down inside this distance [m]. */
+    obstacleSlowM: pos,
+    /** Stop (and shut the spray) inside this distance [m]. */
+    obstacleStopM: pos,
+    /** Carry on by itself once the way has been clear this long [s]. */
+    obstacleClearS: pos,
   }),
   sim: z.object({
     physicsHz: pos,

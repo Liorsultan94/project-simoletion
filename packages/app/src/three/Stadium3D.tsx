@@ -23,6 +23,8 @@ interface Props {
   frame: FieldFrame;
   pose: Pose;
   truth?: Pose | null;
+  /** Simulated obstacles (world). */
+  obstacles?: ReadonlyArray<{ x: number; y: number; r: number }> | null;
   look: RobotLook;
   layers: Layers;
   /** Live map: dashed guides and the sprayed paint (bumped by paintVersion). */
@@ -50,7 +52,7 @@ const PRESETS: { key: Exclude<CamPreset, 'xray'>; icon: IconName }[] = [
 ];
 
 /** 3D stadium view of the map (decision 14). Loaded lazily: three.js is only fetched when this view is opened. */
-export default function Stadium3D({ field, frame, pose, truth = null, look, layers, live = false, paintVersion = 0, site = null, tracks, spraying = false, onFail, tools, xrayData = null }: Props) {
+export default function Stadium3D({ field, frame, pose, truth = null, look, layers, live = false, paintVersion = 0, site = null, tracks, spraying = false, onFail, tools, xrayData = null, obstacles = null }: Props) {
   const hostRef = useRef<HTMLDivElement>(null);
   const engineRef = useRef<StadiumEngine | null>(null);
   const [preset, setPreset] = useState<CamPreset | null>('broadcast');
@@ -136,6 +138,9 @@ export default function Stadium3D({ field, frame, pose, truth = null, look, laye
       setFailed(true);
     }
   }, [pose.x, pose.y, pose.theta, look.state, look.tank, geoKey, layers.robot, layers.truth, truth?.x, truth?.y, truth?.theta]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => {
+    engineRef.current?.setObstacles(obstacles ?? []);
+  }, [obstacles, ready]);
 
   useEffect(() => {
     try {

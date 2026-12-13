@@ -16,13 +16,16 @@ export function MainAction({ compact = false }: { compact?: boolean }) {
 
   const scan = useApp((s) => s.telemetry?.scan);
   const home = useApp((s) => s.telemetry?.mission?.home);
+  const blocked = useApp((s) => s.telemetry?.mission?.obstacle === true);
   const label = tk(`act.${m.action}`);
   const connected = useApp((s) => s.transport.kind !== 'none');
   const hint = !m.enabled
     ? connected && m.action === 'scan' ? t('hint.waitRtk') : t('hint.needLink')
     : m.action === 'stopScan' && scan
       ? t('hint.scanning', { d: scan.distance.toFixed(0), c: Math.min(4, scan.corners) })
-      : home?.state === 'going'
+      : blocked
+        ? t('hint.obstacle')
+        : home?.state === 'going'
         ? tk(`hint.home.${home.reason}`)
         : home?.state === 'docked'
           ? tk(`hint.docked.${home.reason}`)

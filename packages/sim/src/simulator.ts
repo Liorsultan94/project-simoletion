@@ -136,6 +136,14 @@ export class Simulator {
   private events: EventMsg[] = [];
   // field, origin and mission (robot side)
   field: FieldDef | null = null;
+  /** Simulated obstacles on the grass (truth, decision 56): a cone, a ball, someone standing still. World ENU. */
+  obstacles: { x: number; y: number; r: number }[] = [];
+  /** Front distance sensor reading [m], or null when nothing is inside its cone. What the robot software sees. */
+  range: number | null = null;
+  /** Stopped for an obstacle (PAUSED), waiting for the way to clear. */
+  obstacleHold = false;
+  private clearSince: number | null = null;
+  private readonly rangeRng: Rng;
   /** Where the job started: the robot comes back here for paint or a battery (decision 55). Field frame. */
   private dock: { x: number; y: number } | null = null;
   homeReason: 'tank' | 'battery' | null = null;
@@ -171,6 +179,7 @@ export class Simulator {
     this.config = init.config;
     this.seed = init.seed ?? init.config.sim.seed;
     this.rng = mulberry32(this.seed);
+    this.rangeRng = mulberry32((this.seed ^ 0x5eed) >>> 0);
     this.dt = 1 / init.config.sim.physicsHz;
     this.frame = init.frame ?? { A: { x: 0, y: 0 }, alpha: 0 };
     if (init.frame) this.originSet = true;
@@ -252,6 +261,14 @@ export class Simulator {
         this.emit('info', 'paint.refilled', `Tank refilled to ${l.toFixed(1)} L`);
         return;
       }
+      case 'sim.obstacle':
+        if (cmd.action === 'clear') this.obstacles = [];
+        else {
+          const p = bodyToWorld(this.truth, { x: this.config.robot.casterOffsetX + 2, y: 0 });
+          this.obstacles.push({ x: p.x, y: p.y, r: 0.15 });
+        }
+        this.emit('info', `sim.obstacle.${cmd.action}`, cmd.action === 'clear' ? 'Obstacles removed' : 'Obstacle placed ahead');
+        return;
       case 'battery.swap':
         if (!['IDLE', 'PLANNED', 'PAUSED', 'FAULT', 'DONE'].includes(this.state)) {
           return this.emit('warn', 'swap.moving', 'Stop the robot before swapping the battery');
@@ -395,6 +412,7 @@ export class Simulator {
         if (this.state === 'PAUSED' && this.exec) {
           // an empty tank would pause the job again at once: refill first
           if (this.tankEst < 0.1) return this.emit('warn', 'resume.tankEmpty', 'The tank is empty');
+          if (this.obstacleHold) return this.emit('warn', 'resume.obstacle', 'Something is in the way');
           if (this.homeReason === 'tank' && this.needsPaintHome()) return this.emit('warn', 'resume.tankLow', 'Not enough paint for the next line');
           if (this.homeReason === 'battery' && this.voltMeas < this.config.safety.homeVolt) return this.emit('warn', 'resume.batteryLow', 'Swap the battery first');
           this.homeReason = null;
@@ -643,6 +661,57 @@ export class Simulator {
     return { x: f.x, y: f.y, theta: wrapAngle(p.theta - this.frame.alpha) };
   }
 
+  /**
+   * Front distance sensor model (decision 56): the nearest obstacle edge inside the cone in front of
+   * the chassis, with 1 cm noise. The sensor is simulated from the truth like every other sensor; the
+   * robot software only ever sees the reading.
+   */
+  private senseRange(): number | null {
+    if (this.obstacles.length === 0) return null;
+    const c = this.config;
+    const s = bodyToWorld(this.truth, { x: c.robot.casterOffsetX, y: 0 });
+    const half = (c.safety.obstacleFovDeg / 2) * (Math.PI / 180);
+    let best = Infinity;
+    for (const o of this.obstacles) {
+      const dx = o.x - s.x;
+      const dy = o.y - s.y;
+      const centre = Math.hypot(dx, dy);
+      const d = Math.max(0, centre - o.r);
+      const off = Math.abs(wrapAngle(Math.atan2(dy, dx) - this.truth.theta));
+      // any part of the obstacle inside the cone counts
+      if (d < c.safety.obstacleRangeM && off <= half + Math.atan2(o.r, Math.max(centre, 1e-3))) best = Math.min(best, d);
+    }
+    return Number.isFinite(best) ? Math.max(0, best + 0.01 * this.rangeRng.normal()) : null;
+  }
+
+  /** Stop for an obstacle while working; carry on by itself once the way has been clear for a while. */
+  private obstacleStep(): void {
+    const c = this.config.safety;
+    if ((this.state === 'MARKING' || this.state === 'READY') && this.range !== null && this.range < c.obstacleStopM) {
+      this.state = 'PAUSED';
+      this.paint.setValve(false, this.t);
+      this.obstacleHold = true;
+      this.clearSince = null;
+      this.emit('warn', 'obstacle.stop', 'Something in the way — stopped');
+      return;
+    }
+    if (!this.obstacleHold) return;
+    if (this.state !== 'PAUSED' || !this.exec) {
+      this.obstacleHold = false;
+      return;
+    }
+    if (this.range === null || this.range > c.obstacleStopM + 0.2) {
+      this.clearSince ??= this.t;
+      if (this.t - this.clearSince >= c.obstacleClearS) {
+        this.obstacleHold = false;
+        this.clearSince = null;
+        this.exec.restartItem();
+        this.state = 'READY';
+        this.emit('info', 'obstacle.clear', 'The way is clear — going on');
+      }
+    } else this.clearSince = null;
+  }
+
   /** Paint the next item needs, and whether the tank would drop below the reserve (decision 55). */
   private needsPaintHome(): boolean {
     const it = this.exec?.item;
@@ -704,6 +773,8 @@ export class Simulator {
       if (this.scan.done) this.finishScan();
       return;
     }
+    this.range = this.senseRange();
+    this.obstacleStep();
     if (this.state === 'MARKING' && this.exec) {
       this.homeCheck();
       const fp = this.fieldPose();
@@ -719,6 +790,11 @@ export class Simulator {
         },
         dtc,
       );
+      // on the way to a line: slow down as something comes close (the stop itself is obstacleStep)
+      if (this.exec.sub === 'TRANSIT' && this.range !== null && this.range < c.safety.obstacleSlowM) {
+        const k = (this.range - c.safety.obstacleStopM) / Math.max(1e-3, c.safety.obstacleSlowM - c.safety.obstacleStopM);
+        act.v *= Math.max(0.25, Math.min(1, k));
+      }
       this.shaped = { v: rampTo(this.shaped.v, act.v, c.limits.aMax * dtc * 2), omega: act.omega };
       const w = wheelsFromTwist(this.shaped.v, this.shaped.omega, c.robot.trackWidth);
       const vMax = wheelSpeedMax(c);
@@ -745,7 +821,9 @@ export class Simulator {
     if (this.state === 'PAUSED' || this.state === 'READY' || this.state === 'PLANNED' || this.state === 'DONE' || this.state === 'FAULT') {
       this.paint.setValve(false, this.t);
     }
-    const target = this.state === 'IDLE' ? this.teleop : { v: 0, omega: 0 };
+    let target = this.state === 'IDLE' ? this.teleop : { v: 0, omega: 0 };
+    // manual driving: no driving forward into something the sensor sees
+    if (target.v > 0 && this.range !== null && this.range < c.safety.obstacleStopM) target = { v: 0, omega: target.omega };
     if (this.state === 'ESTOP') {
       this.shaped = { v: 0, omega: 0 };
     } else {
@@ -930,6 +1008,7 @@ export class Simulator {
             ...(this.exec.homeTarget && this.homeReason && !this.homeFixed
               ? { home: { state: this.exec.atHome ? ('docked' as const) : ('going' as const), reason: this.homeReason } }
               : {}),
+            ...(this.obstacleHold ? { obstacle: true as const } : {}),
           }
         : undefined,
       frame: { A: { ...this.frame.A }, alpha: this.frame.alpha, set: this.originSet },
@@ -949,7 +1028,8 @@ export class Simulator {
       },
       battery: { volt: this.voltMeas, soc: this.soc, powerW: this.powerW },
       ctrl: this.ctrlTelemetry(),
-      truth: { ...this.truth },
+      truth: { ...this.truth, ...(this.obstacles.length ? { obstacles: this.obstacles.map((o) => ({ ...o })) } : {}) },
+      ...(this.range !== null ? { range: this.range } : {}),
     };
   }
 

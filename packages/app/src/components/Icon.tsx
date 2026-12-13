@@ -225,6 +225,12 @@ const paths: Record<string, ReactNode> = {
       <path d="M12 9v7" />
     </>
   ),
+  cone: (
+    <>
+      <path d="M10.2 4h3.6l4.7 15H5.5L10.2 4Z" />
+      <path d="M8.6 9.5h6.8M7.2 14h9.6M3.5 19h17" />
+    </>
+  ),
   sparkle: <path d="M12 3v4M12 17v4M3 12h4M17 12h4M6 6l2.5 2.5M15.5 15.5 18 18M18 6l-2.5 2.5M8.5 15.5 6 18" />,
 };
 
