@@ -504,7 +504,7 @@
   "results.metric.paint": "צבע שנצרך",
   "results.est": "הערכה: {v}",
   "results.done": "המשימה הושלמה: {len} מ׳ קווים",
-  "results.empty": "עוד לא הושלמה משימה. תכננו והתחילו סימון במסך המפה — כשהמשימה תסתיים, יופיעו כאן המדדים.",
+  "results.empty": "תכננו והתחילו סימון במסך המפה — כשהמשימה תסתיים, יופיעו כאן המדדים.",
   "insp.ekf.sigmaPos": "אי-ודאות מיקום (1σ)",
   "insp.ekf.sigmaTheta": "אי-ודאות כיוון (1σ)",
   "insp.ekf.innov": "סטיית GNSS אחרונה",
@@ -782,5 +782,7 @@
   "settings.group.params": "פרמטרי הרובוט",
   "settings.group.file": "קובץ תצורה",
   "settings.calib.hint": "רדיוס גלגל, רוחב בין גלגלים והיסט פייה",
-  "theme.short": "יום או לילה"
+  "theme.short": "יום או לילה",
+  "results.empty.title": "עוד אין תוצאות",
+  "results.empty.go": "למפה"
 }

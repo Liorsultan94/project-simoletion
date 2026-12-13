@@ -2,7 +2,7 @@ import type { MissionResults } from '@fm/sim';
 import { useApp } from '../store';
 import { t, tk, type StringKey } from '../i18n';
 import { Icon } from '../components/Icon';
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { primitiveLength } from '@fm/core';
 import { useActiveField } from '../store/field';
 import { lineGroups, lineName } from '../components/LinesList';
@@ -44,6 +44,40 @@ const METRICS: Metric[] = [
     get: (r) => ({ text: `${r.paintL.toFixed(2)} L`, ok: Math.abs(r.paintL - r.estPaintL) <= 0.1 * r.estPaintL, est: `${r.estPaintL.toFixed(2)} L` }),
   },
 ];
+
+/** Checks passed, as a ring that fills and a number that counts up once (still when motion is reduced). */
+function ScoreRing({ n, of }: { n: number; of: number }) {
+  const [shown, setShown] = useState(0);
+  useEffect(() => {
+    if (window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) {
+      setShown(n);
+      return;
+    }
+    let raf = 0;
+    const t0 = performance.now();
+    const tick = (now: number) => {
+      const k = Math.min(1, (now - t0) / 900);
+      const e = 1 - Math.pow(1 - k, 3);
+      setShown(n * e);
+      if (k < 1) raf = requestAnimationFrame(tick);
+    };
+    raf = requestAnimationFrame(tick);
+    return () => cancelAnimationFrame(raf);
+  }, [n]);
+  const R = 34, C = 2 * Math.PI * R;
+  const f = of > 0 ? shown / of : 0;
+  return (
+    <div className="score-ring" dir="ltr">
+      <svg viewBox="0 0 84 84" aria-hidden="true">
+        <circle cx="42" cy="42" r={R} className="track" />
+        <circle cx="42" cy="42" r={R} className="arc" strokeDasharray={`${C * f} ${C}`} transform="rotate(-90 42 42)" />
+      </svg>
+      <span className="num">
+        {Math.round(shown)}/{of}
+      </span>
+    </div>
+  );
+}
 
 export function ResultsScreen() {
   const r = useApp((s) => s.results);
@@ -115,16 +149,16 @@ export function ResultsScreen() {
           <h1>{t('results.title')}</h1>
           <p>{r ? t('results.done', { len: Math.round(r.lineLen) }) : t('results.note')}</p>
         </div>
-        <button type="button" className="btn sm no-print" disabled={!r} onClick={() => window.print()} data-testid="export-pdf">
-          <Icon name="download" /> {t('results.exportPdf')}
-        </button>
+        {r && (
+          <button type="button" className="btn sm no-print" onClick={() => window.print()} data-testid="export-pdf">
+            <Icon name="download" /> {t('results.exportPdf')}
+          </button>
+        )}
       </div>
 
       {r && (
         <section className={`card score ${passed === checks.length ? 'ok' : 'bad'}`} data-testid="results-score">
-          <div className="score-num num" dir="ltr">
-            {passed}/{checks.length}
-          </div>
+          <ScoreRing n={passed} of={checks.length} />
           <div>
             <h2>{t(passed === checks.length ? 'results.score.all' : 'results.score.some')}</h2>
             <p className="muted">
@@ -135,7 +169,20 @@ export function ResultsScreen() {
         </section>
       )}
 
-      <div className="metrics" data-testid="metrics">
+      {!r && (
+        <section className="card results-empty" data-testid="results-empty">
+          <span className="re-icon">
+            <Icon name="results" />
+          </span>
+          <h2>{t('results.empty.title')}</h2>
+          <p className="muted">{t('results.empty')}</p>
+          <button type="button" className="btn primary" onClick={() => useApp.getState().go('map')}>
+            <Icon name="map" /> {t('results.empty.go')}
+          </button>
+        </section>
+      )}
+
+      {r && <div className="metrics" data-testid="metrics">
         {METRICS.map((m) => {
           const v = r ? m.get(r) : null;
           return (
@@ -148,25 +195,19 @@ export function ResultsScreen() {
                 {t('results.target')}: <b className="num">{m.target}</b>
                 {v?.est && <> · {t('results.est', { v: v.est })}</>}
               </span>
-              {v && (
-                <span className={`badge ${v.ok ? 'ok' : 'warn'}`}>{v.ok ? t('results.pass') : t('results.fail')}</span>
+              {v && !v.ok && <span className="badge warn">{t('results.fail')}</span>}
+              {v?.ok && (
+                <>
+                  <Icon name="check" className="metric-ok" />
+                  <span className="sr-only">{t('results.pass')}</span>
+                </>
               )}
             </div>
           );
         })}
-      </div>
+      </div>}
 
-      {!r || !r.trace ? (
-        <section className="card">
-          <h2>
-            <Icon name="map" width={18} height={18} /> {t('results.heatmap')}
-          </h2>
-          <div className="empty">
-            <Icon name="results" />
-            {t('results.empty')}
-          </div>
-        </section>
-      ) : (
+      {!r || !r.trace ? null : (
         <div className="results-grid">
           {field && (
             <section className="card">
@@ -211,9 +252,14 @@ export function ResultsScreen() {
                       <td className="num" dir="ltr">{Number.isNaN(row.coverage) ? '—' : pct(row.coverage)}</td>
                       <td className="num" dir="ltr">{row.gaps}</td>
                       <td>
-                        <span className={`badge ${row.ok ? 'ok' : 'warn'}`}>
-                          <Icon name={row.ok ? 'check' : 'x'} width={12} height={12} /> {row.ok ? t('results.pass') : t('results.fail')}
-                        </span>
+                        {row.ok ? (
+                          <span className="row-ok" title={t('results.pass')}>
+                            <Icon name="check" width={16} height={16} />
+                            <span className="sr-only">{t('results.pass')}</span>
+                          </span>
+                        ) : (
+                          <span className="badge warn">{t('results.fail')}</span>
+                        )}
                       </td>
                     </tr>
                   ))}

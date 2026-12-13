@@ -1548,3 +1548,27 @@ main.screen:focus-visible { outline: 2px solid var(--accent); outline-offset: -2
 .demo-btn { background: var(--surface); color: var(--text); }
 .demo-btn svg { color: var(--accent); }
 :root[data-theme='dark'] .demo-btn { background: var(--surface); color: var(--text); }
+
+/* ---------- Results: one quiet empty state; score ring ---------- */
+.results-empty { display: grid; justify-items: center; text-align: center; gap: 10px; padding: 48px 20px; }
+.results-empty .re-icon { width: 64px; height: 64px; border-radius: 50%; display: grid; place-items: center; background: var(--surface-2); color: var(--muted); }
+.results-empty .re-icon svg { width: 30px; height: 30px; }
+.results-empty h2 { margin: 4px 0 0; }
+.results-empty p { margin: 0 0 6px; max-width: 420px; }
+.score-ring { position: relative; width: 84px; height: 84px; flex-shrink: 0; display: grid; place-items: center; }
+.score-ring svg { position: absolute; inset: 0; }
+.score-ring circle { fill: none; stroke-width: 7; }
+.score-ring .track { stroke: var(--line); }
+.score-ring .arc { stroke: var(--green); stroke-linecap: round; }
+.score.bad .score-ring .arc { stroke: var(--amber); }
+.score-ring .num { font-size: 22px; font-weight: 800; color: var(--green-ink); }
+.score.bad .score-ring .num { color: var(--amber-ink); }
+@media (max-width: 560px) { .score-ring { width: 64px; height: 64px; } .score-ring .num { font-size: 17px; } }
+/* calm metrics: plain numbers, a small check when met, colour only on a miss */
+@media (min-width: 1000px) { .metrics { grid-template-columns: repeat(3, 1fr); } }
+.metric { position: relative; border: 0; box-shadow: 0 1px 2px rgb(16 24 40 / 0.05); }
+.metric.ok .val { color: var(--text); }
+.metric.bad .val { color: var(--amber-ink, #b54708); }
+.metric-ok { position: absolute; top: 12px; inset-inline-end: 12px; width: 18px; height: 18px; color: var(--green); }
+.sr-only { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0; }
+.row-ok { color: var(--green); display: inline-flex; }
