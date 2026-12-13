@@ -56,7 +56,7 @@ export function DemoDirector() {
           st.setSpeed(1);
           return st.confirmField();
         case 'plan':
-          return st.send({ type: 'mission.plan' });
+          return st.planMission();
         case 'start':
           st.setSpeed(DEMO_SPEED);
           return st.send({ type: 'mission.start' });

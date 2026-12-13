@@ -32,7 +32,8 @@ export type Command =
   | { type: 'field.import'; format: 'json' | 'dxf'; data: string }
   /** Find the grass area: drive around its edge and measure it (decision 30). */
   | { type: 'site.scan'; action: 'start' | 'stop' }
-  | { type: 'mission.plan' }
+  /** skip: primitive ids to leave out this time (selective marking, decision 54). */
+  | { type: 'mission.plan'; skip?: string[] }
   | { type: 'mission.start' }
   | { type: 'mission.pause' }
   | { type: 'mission.resume' }

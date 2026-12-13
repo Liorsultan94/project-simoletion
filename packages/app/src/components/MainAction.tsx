@@ -28,7 +28,7 @@ export function MainAction({ compact = false }: { compact?: boolean }) {
       case 'scan': return send({ type: 'site.scan', action: 'start' });
       case 'stopScan': return send({ type: 'site.scan', action: 'stop' });
       case 'goField': return go('field');
-      case 'plan': return send({ type: 'mission.plan' });
+      case 'plan': return useApp.getState().planMission();
       case 'start': return send({ type: 'mission.start' });
       case 'pause': return send({ type: 'mission.pause' });
       case 'refill': return send({ type: 'paint.refill' });

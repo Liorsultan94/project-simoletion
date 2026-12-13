@@ -1572,3 +1572,8 @@ main.screen:focus-visible { outline: 2px solid var(--accent); outline-offset: -2
 .metric-ok { position: absolute; top: 12px; inset-inline-end: 12px; width: 18px; height: 18px; color: var(--green); }
 .sr-only { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0; }
 .row-ok { color: var(--green); display: inline-flex; }
+/* selective marking: a checkbox per kind of line until marking starts */
+.lines li { display: flex; align-items: center; gap: 2px; }
+.lines li .pick { width: 18px; height: 18px; margin: 0 6px; accent-color: var(--accent); flex-shrink: 0; cursor: pointer; }
+.lines li .pick:disabled { cursor: default; opacity: 0.5; }
+.lines li.skip .nm, .lines li.skip .meta { color: var(--muted); text-decoration: line-through; text-decoration-color: var(--line-2); }

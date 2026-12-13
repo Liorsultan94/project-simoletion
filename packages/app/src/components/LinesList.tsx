@@ -51,7 +51,13 @@ export function LinesList({ field, selected, onSelect }: { field: FieldDef | nul
     });
     return m;
   }, [plan, mission, state]);
-  const total = groups.reduce((a, g) => a + g.length, 0);
+  const skipIds = useApp((s) => s.skipIds);
+  const toggleSkip = useApp((s) => s.toggleSkip);
+  const skip = useMemo(() => new Set(skipIds), [skipIds]);
+  // the choice is open until the robot starts marking
+  const canChoose = !state || state === 'IDLE' || state === 'PLANNED' || state === 'DONE';
+  const isSkipped = (g: LineGroup) => g.ids.every((id) => skip.has(id));
+  const total = groups.reduce((a, g) => a + (isSkipped(g) ? 0 : g.length), 0);
   const painted = mission?.paintedLen ?? 0;
 
   return (
@@ -71,8 +77,18 @@ export function LinesList({ field, selected, onSelect }: { field: FieldDef | nul
               const on = selected === g.key;
               const sts = g.ids.map((id) => status.get(id));
               const st = sts.every((x) => x === 'done') ? 'done' : sts.some((x) => x === 'now') ? 'now' : 'todo';
+              const off = isSkipped(g);
               return (
-                <li key={g.key}>
+                <li key={g.key} className={off ? 'skip' : ''}>
+                  <input
+                    type="checkbox"
+                    className="pick"
+                    checked={!off}
+                    disabled={!canChoose}
+                    onChange={() => toggleSkip(g.ids)}
+                    aria-label={t('lines.pick', { name: lineName(g.key) })}
+                    data-testid={`pick-${g.key}`}
+                  />
                   <button
                     type="button"
                     role="option"
@@ -81,9 +97,11 @@ export function LinesList({ field, selected, onSelect }: { field: FieldDef | nul
                     onClick={() => onSelect(on ? null : g.key)}
                     data-testid={`line-${g.key}`}
                   >
-                    <span className={`st ${st}`} title={tk(`lines.${st}`)} aria-label={tk(`lines.${st}`)} data-st={st}>
-                      <Icon name="check" />
-                    </span>
+                    {(!canChoose || state === 'DONE') && (
+                      <span className={`st ${st}`} title={tk(`lines.${st}`)} aria-label={tk(`lines.${st}`)} data-st={st}>
+                        <Icon name="check" />
+                      </span>
+                    )}
                     <span className="nm">{lineName(g.key)}</span>
                     {g.length < 0.05 ? (
                       <span className="meta">
@@ -100,7 +118,7 @@ export function LinesList({ field, selected, onSelect }: { field: FieldDef | nul
               );
             })}
           </ul>
-          <p className="lines-hint">{t('lines.hint')}</p>
+          <p className="lines-hint">{t(skip.size ? 'lines.hintSkip' : 'lines.hint')}</p>
         </>
       )}
     </section>

@@ -105,6 +105,13 @@ interface AppState {
   estop(): void;
   reset(): void;
 
+  /** Primitive ids left out of the next plan (selective marking, decision 54); cleared when the field changes. */
+  skipIds: string[];
+  /** Leave a group of lines out, or put it back. A plan already made is made again. */
+  toggleSkip(ids: string[]): void;
+  /** Ask the robot for a plan of the lines not left out. */
+  planMission(): void;
+
   fieldTemplate: FieldTemplateId;
   setFieldTemplate(t: FieldTemplateId): void;
   /** Edited dimensions per grass template [m]. */
@@ -365,15 +372,31 @@ export const useApp = create<AppState>((set, get) => ({
     set({ estopLatched: false });
   },
 
+  skipIds: [],
+  toggleSkip: (ids) => {
+    const cur = new Set(get().skipIds);
+    const off = ids.every((id) => cur.has(id));
+    for (const id of ids) {
+      if (off) cur.delete(id);
+      else cur.add(id);
+    }
+    set({ skipIds: [...cur] });
+    if (get().telemetry?.state === 'PLANNED') get().planMission();
+  },
+  planMission: () => {
+    const skip = get().skipIds;
+    get().send(skip.length ? { type: 'mission.plan', skip } : { type: 'mission.plan' });
+  },
+
   fieldTemplate: initialField.template,
   setFieldTemplate: (fieldTemplate) => {
-    set({ fieldTemplate });
+    set({ fieldTemplate, skipIds: [] });
     saveField(get());
     get().syncField();
   },
   fieldParams: initialField.params,
   setFieldParam: (t, key, value) => {
-    set((s) => ({ fieldParams: { ...s.fieldParams, [t]: { ...s.fieldParams[t], [key]: value } } }));
+    set((s) => ({ fieldParams: { ...s.fieldParams, [t]: { ...s.fieldParams[t], [key]: value } }, skipIds: [] }));
     saveField(get());
     syncSoon();
   },
@@ -386,7 +409,7 @@ export const useApp = create<AppState>((set, get) => ({
   },
   customJson: initialField.customJson,
   setCustomJson: (customJson) => {
-    set({ customJson });
+    set({ customJson, skipIds: [] });
     saveField(get());
     get().syncField();
   },

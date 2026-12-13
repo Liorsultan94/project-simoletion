@@ -784,5 +784,7 @@
   "settings.calib.hint": "רדיוס גלגל, רוחב בין גלגלים והיסט פייה",
   "theme.short": "יום או לילה",
   "results.empty.title": "עוד אין תוצאות",
-  "results.empty.go": "למפה"
+  "results.empty.go": "למפה",
+  "lines.pick": "לסמן את {name}",
+  "lines.hintSkip": "רק הקווים המסומנים ייצבעו. הציון בתוצאות מחושב לפיהם."
 }

@@ -136,6 +136,8 @@ export class Simulator {
   private events: EventMsg[] = [];
   // field, origin and mission (robot side)
   field: FieldDef | null = null;
+  /** The part of the field being marked this time: the field less the lines left out (decision 54). */
+  markField: FieldDef | null = null;
   private origin: { A?: { x: number; y: number }; B?: { x: number; y: number } } = {};
   originSet = false;
   plan: MissionPlan | null = null;
@@ -311,10 +313,14 @@ export class Simulator {
         if (!['IDLE', 'PLANNED', 'DONE'].includes(this.state)) return;
         if (!this.field) return this.emit('warn', 'plan.no_field', 'No field loaded');
         if (!this.originSet) return this.emit('warn', 'plan.no_origin', 'Set A and B first');
+        const skip = new Set(cmd.skip ?? []);
+        const mark: FieldDef = skip.size ? { ...this.field, primitives: this.field.primitives.filter((p) => !skip.has(p.id)) } : this.field;
+        if (mark.primitives.length === 0) return this.emit('warn', 'plan.nothing', 'Every line is left out');
+        this.markField = mark;
         const c = this.config;
         const pose = this.fieldPose();
         const w = lineWidth(c);
-        this.plan = planMission(this.field, pose, {
+        this.plan = planMission(mark, pose, {
           vPaint: paintSpeed(c),
           vTransit: c.limits.vTransitMax,
           omegaMax: c.limits.omegaMax,
@@ -614,6 +620,7 @@ export class Simulator {
     if (this.state === 'PLANNED') this.state = 'IDLE';
     this.placeFieldInSite();
     this.plan = null;
+    this.markField = null;
     this.planDirty = true;
   }
 
@@ -902,7 +909,7 @@ export class Simulator {
   results(): MissionResults | null {
     if (!this.plan || !this.field) return null;
     const c = this.config;
-    const rep = paintReport(this.field, this.raster, lineWidth(c), c.paint.wetThicknessMm);
+    const rep = paintReport(this.markField ?? this.field, this.raster, lineWidth(c), c.paint.wetThicknessMm);
     return {
       rms: this.metrics.rms,
       max: this.metrics.max,

@@ -46,6 +46,39 @@ test('scan, pick the field, plan, start, pause and resume a mission', async ({ p
   await expect(act).toContainText('השהיה', { timeout: 10_000 });
 });
 
+test('selective marking: lines can be left out before the job and are locked once it starts', async ({ page, isMobile }) => {
+  test.setTimeout(150_000);
+  await scanAndConfirm(page);
+  const act = page.getByTestId('main-action');
+  await expect(act).toContainText('תכנון');
+  if (isMobile) await page.getByTestId('sheet-handle').click();
+  const panel = page.locator('.lines-panel');
+  const total = async () => Number((await panel.locator('.panel-head .num').innerText()).split('/')[1]!.replace(/[^0-9.]/g, ''));
+  const before = await total();
+  const pick = page.getByTestId('pick-boundary');
+  await expect(pick).toBeChecked();
+  await pick.uncheck();
+  await expect(page.locator('li.skip')).toHaveCount(1);
+  const after = await total();
+  expect(after).toBeLessThan(before - 50); // the boundary is the longest line
+  await expect(panel.locator('.lines-hint')).toContainText('רק הקווים המסומנים');
+  if (isMobile) await page.getByTestId('sheet-handle').click();
+  await act.click();
+  await expect(act).toContainText('התחלת סימון');
+  // still open after planning: putting a line back plans again
+  if (isMobile) await page.getByTestId('sheet-handle').click();
+  await pick.check();
+  await expect(page.locator('li.skip')).toHaveCount(0);
+  await pick.uncheck();
+  if (isMobile) await page.getByTestId('sheet-handle').click();
+  await expect(act).toContainText('התחלת סימון');
+  await act.click();
+  await expect(act).toContainText('השהיה', { timeout: 10_000 }); // MARKING
+  if (isMobile) await page.getByTestId('sheet-handle').click();
+  await expect(pick).toBeDisabled();
+  await expect(pick).not.toBeChecked();
+});
+
 test('the scan can be stopped', async ({ page }) => {
   await page.goto('/#map');
   const act = page.getByTestId('main-action');
