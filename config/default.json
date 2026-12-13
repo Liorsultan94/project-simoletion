@@ -9,7 +9,7 @@
     "nozzleOffset": { "x": 0, "y": 0 },
     "antennaOffset": { "x": 0, "y": 0 }
   },
-  "motor": { "tauSpeed": 0.08, "maxWheelRpm": 160, "torqueCont": 6, "torquePeak": 18 },
+  "motor": { "tauSpeed": 0.08, "maxWheelRpm": 160, "torqueCont": 6, "torquePeak": 18, "thermalTauS": 300, "tempRiseContK": 65, "ambientC": 25, "tempWarnC": 100, "tempLimitC": 120 },
   "limits": { "vTransitMax": 1.0, "vManualMax": 0.5, "aMax": 0.5, "omegaMax": 1.2, "alphaMax": 2.0 },
   "ground": { "rollingCoeff": 0.15, "slipStd": 0.02, "slipUpdateS": 0.5, "slopePct": 0 },
   "paint": {

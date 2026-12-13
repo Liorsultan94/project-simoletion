@@ -7,6 +7,7 @@ import { Icon, type IconName } from '../components/Icon';
 import { Soon } from '../components/Soon';
 import { setThemePref, themePref, type ThemePref } from '../ui/theme';
 import { alert, alertSettings, saveAlertSettings, type AlertSettings } from '../ui/alerts';
+import { SERVICE, used, type ServiceId } from '../store/maint';
 import { CONFIG_SECTIONS, CONFIG_UNITS, getPath, numericLeaves, patchFromPath } from '../config/meta';
 
 type Section = (typeof CONFIG_SECTIONS)[number];
@@ -154,6 +155,7 @@ export function SettingsScreen() {
         <div className="set-col">
           <ThemeCard />
           <AlertsCard />
+          <MaintCard />
 
           <section className="ios-group">
             <h2 className="ios-head">{t('settings.group.tools')}</h2>
@@ -395,6 +397,93 @@ function AlertsCard() {
             {t('alerts.test')}
           </button>
         </div>
+      </div>
+    </section>
+  );
+}
+
+/**
+ * Maintenance and health (decision 58): live motor temperatures from the thermal model, and service
+ * reminders that fill up with use, like a robot vacuum's brush and filter.
+ */
+function MaintCard() {
+  const motor = useApp((s) => s.telemetry?.motor);
+  const m = useApp((s) => s.maint);
+  const cfg = useApp((s) => s.config.motor);
+  const isSim = useApp((s) => s.transport.kind === 'sim');
+  const [heavy, setHeavy] = useState(false);
+  const hot = motor ? Math.max(motor.tempL, motor.tempR) : null;
+  const state = !motor ? null : motor.cooling ? 'cooling' : hot! >= cfg.tempWarnC ? 'hot' : 'ok';
+  const icons: Record<ServiceId, IconName> = { nozzle: 'droplet', filter: 'layers', wheels: 'gauge' };
+  const amount = (id: ServiceId, v: number) => {
+    const c = SERVICE[id].counter;
+    return c === 'sprayS' ? (v / 3600).toFixed(1) : c === 'distM' ? (v / 1000).toFixed(1) : v.toFixed(1);
+  };
+  return (
+    <section className="ios-group maint-card" data-testid="maint-card">
+      <h2 className="ios-head">{t('maint.title')}</h2>
+      <div className="ios-list">
+        <div className="ios-row">
+          <Tile icon="thermo" />
+          <div className="ios-body">
+            <b>{t('maint.motors')}</b>
+            <small>
+              {motor ? (
+                t('maint.motorsLR', { l: Math.round(motor.tempL), r: Math.round(motor.tempR) })
+              ) : (
+                t('maint.noData')
+              )}
+            </small>
+          </div>
+          {state && (
+            <span className={`maint-state ${state}`} data-testid="motor-state">
+              {tk(`maint.state.${state}`)}
+            </span>
+          )}
+        </div>
+        {(Object.keys(SERVICE) as ServiceId[]).map((id) => {
+          const u = used(m, id);
+          const due = u >= 1;
+          return (
+            <div key={id} className="ios-row" data-testid={`service-${id}`}>
+              <Tile icon={icons[id]} />
+              <div className="ios-body">
+                <b>
+                  {tk(`maint.${id}`)}
+                  {due && <span className="maint-due">{t('maint.due')}</span>}
+                </b>
+                <small>
+                  {tk(`maint.${id}.of`, { n: amount(id, Math.max(0, u * SERVICE[id].every)), of: amount(id, SERVICE[id].every) })}
+                </small>
+                <span className="maint-bar" aria-hidden="true">
+                  <i className={due ? 'due' : ''} style={{ width: `${Math.min(100, u * 100)}%` }} />
+                </span>
+              </div>
+              <button type="button" className="btn sm" disabled={u < 0.005} onClick={() => useApp.getState().service(id)}>
+                {t('maint.done')}
+              </button>
+            </div>
+          );
+        })}
+        {isSim && (
+          <label className="ios-row">
+            <Tile icon="waves" />
+            <span className="ios-body">
+              <b>{t('maint.heavy')}</b>
+              <small>{t('maint.heavyHint')}</small>
+            </span>
+            <input
+              type="checkbox"
+              className="toggle"
+              checked={heavy}
+              data-testid="heavy-grass"
+              onChange={(e) => {
+                setHeavy(e.target.checked);
+                useApp.getState().send({ type: 'sim.fault', fault: 'heavy_grass', on: e.target.checked });
+              }}
+            />
+          </label>
+        )}
       </div>
     </section>
   );

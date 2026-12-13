@@ -175,6 +175,7 @@ export function MapScreen() {
     torqueLimited: !!tel.ctrl?.torqueLimited, wheelRadius: config.robot.wheelRadius,
     tankL: tel.paint.tankL, tankMax: config.paint.tankVolumeL, pressureBar: tel.paint.pressureBar,
     pumpOn: tel.paint.pumpOn, valveOpen: tel.paint.valveOpen,
+    ...(tel.motor ? { tempL: tel.motor.tempL, tempR: tel.motor.tempR, tempWarn: config.motor.tempWarnC } : {}),
   } : null), [tel, config]);
   const engView: EngView | null = useMemo(() => {
     if (!eng || !tel) return null;

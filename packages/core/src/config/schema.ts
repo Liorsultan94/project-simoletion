@@ -28,7 +28,13 @@ export const configSchema = z.object({
     nozzleOffset: xy,
     antennaOffset: xy,
   }),
-  motor: z.object({ tauSpeed: pos, maxWheelRpm: pos, torqueCont: pos, torquePeak: pos }),
+  motor: z.object({
+    tauSpeed: pos, maxWheelRpm: pos, torqueCont: pos, torquePeak: pos,
+    /** Winding thermal model (decision 58): time constant [s], rise at the continuous torque [K], ambient [°C]. */
+    thermalTauS: pos, tempRiseContK: pos, ambientC: z.number(),
+    /** Warn above this winding temperature; above the limit the drive is held to its continuous torque [°C]. */
+    tempWarnC: pos, tempLimitC: pos,
+  }),
   limits: z.object({ vTransitMax: pos, vManualMax: pos, aMax: pos, omegaMax: pos, alphaMax: pos }),
   ground: z.object({ rollingCoeff: nonneg, slipStd: nonneg, slipUpdateS: pos, slopePct: z.number() }),
   paint: z.object({

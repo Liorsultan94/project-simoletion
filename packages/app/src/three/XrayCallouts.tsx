@@ -24,6 +24,10 @@ export interface XrayData {
   pressureBar: number;
   pumpOn: boolean;
   valveOpen: boolean;
+  /** Winding temperatures [°C] and the warning level (decision 58); absent from older telemetry. */
+  tempL?: number;
+  tempR?: number;
+  tempWarn?: number;
 }
 
 const FIX = ['NONE', 'FLOAT', 'FIXED'] as const;
@@ -32,6 +36,10 @@ const LABEL_H = 46;
 const GAP = 8;
 /** Parts left out on a narrow screen, where only one column fits. */
 const NARROW_SKIP: XrayPart[] = ['compute', 'imu', 'motorR', 'valve'];
+
+function motor(rpm: number, temp?: number, warn?: number): { v: string; warn?: boolean } {
+  return temp === undefined ? { v: `${rpm} rpm` } : { v: `${rpm} rpm · ${Math.round(temp)} °C`, warn: warn !== undefined && temp >= warn };
+}
 
 function lines(id: XrayPart, d: XrayData | null, narrow = false): { v: string; warn?: boolean } {
   if (!d) return { v: '—' };
@@ -42,8 +50,8 @@ function lines(id: XrayPart, d: XrayData | null, narrow = false): { v: string; w
     case 'imu': return { v: `ω ${d.omega.toFixed(3)} rad/s` };
     case 'battery': return { v: `${d.volt.toFixed(1)} V · ${Math.round(d.soc * 100)}% · ${Math.round(d.powerW)} W`, warn: d.soc < 0.2 };
     case 'drivers': return d.cmdL === null || d.cmdR === null ? { v: t('xray.v.idle') } : { v: `${d.cmdL.toFixed(2)} / ${d.cmdR.toFixed(2)} m/s`, warn: d.torqueLimited };
-    case 'motorL': return { v: `${rpm(d.vL)} rpm` };
-    case 'motorR': return { v: `${rpm(d.vR)} rpm` };
+    case 'motorL': return motor(rpm(d.vL), d.tempL, d.tempWarn);
+    case 'motorR': return motor(rpm(d.vR), d.tempR, d.tempWarn);
     case 'tank': return { v: `${d.tankL.toFixed(1)} / ${d.tankMax} L`, warn: d.tankL < 0.5 };
     case 'pump': return { v: `${d.pressureBar.toFixed(2)} bar · ${d.pumpOn ? t('xray.v.on') : t('xray.v.off')}` };
     case 'valve': return { v: d.valveOpen ? t('xray.v.open') : t('xray.v.shut') };

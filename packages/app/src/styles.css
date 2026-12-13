@@ -981,6 +981,14 @@ button.fault.on .switch::after { inset-inline-start: auto; inset-inline-end: 2px
 .demo-steps i.done { background: var(--green); }
 .demo-steps i.now { background: #c4b5fd; box-shadow: 0 0 0 3px rgb(196 181 253 / 0.35); }
 .demo-cap .btn { flex-shrink: 0; }
+/* maintenance card (decision 58): quiet text, one thin bar per item */
+.maint-state { font-size: 13px; font-weight: 600; color: var(--muted); }
+.maint-state.hot { color: var(--amber-ink); }
+.maint-state.cooling { color: var(--red); }
+.maint-due { margin-inline-start: 8px; font-size: 12px; font-weight: 600; color: var(--amber-ink); }
+.maint-bar { display: block; height: 3px; margin-top: 6px; border-radius: 2px; background: var(--line); overflow: hidden; }
+.maint-bar i { display: block; height: 100%; background: var(--accent); }
+.maint-bar i.due { background: var(--amber); }
 /* no-go zone tool (decision 57): one quiet line over the map */
 .lines .zoned { display: inline-flex; color: var(--red, #dc2626); }
 .lines .zoned svg { width: 14px; height: 14px; }

@@ -15,6 +15,9 @@ import { alert, alertKind } from '../ui/alerts';
 import { paintLayer } from '../canvas/paintLayer';
 import type { MissionResults } from '@fm/sim';
 import type { Zone } from '@fm/core';
+import { accumulate, loadMaint, saveMaint, serviced, type Maint, type ServiceId } from './maint';
+
+let maintSavedT = 0;
 
 const ZONES_KEY = 'fm.zones.v1';
 function loadZones(): Zone[] {
@@ -132,6 +135,9 @@ interface AppState {
   planMission(): void;
   /** No-go zones, field frame (decision 57); kept between visits, cleared by a new scan. */
   zones: Zone[];
+  /** Maintenance counters (decision 58), kept in the browser. */
+  maint: Maint;
+  service(id: ServiceId): void;
   addZone(z: Zone): void;
   removeZone(i: number): void;
   clearZones(): void;
@@ -283,6 +289,15 @@ export const useApp = create<AppState>((set, get) => ({
           tracks = moved ? [...keep, { x: tel.pose.x, y: tel.pose.y, th: tel.pose.theta, t: tel.t }] : keep;
         }
         const patch: Partial<AppState> = { telemetry: tel, trail, tracks };
+        const maint = accumulate(get().maint, prev, tel);
+        if (maint !== get().maint) {
+          patch.maint = maint;
+          // keep the counters about every 5 s of robot time
+          if (Math.abs(tel.t - maintSavedT) > 5) {
+            maintSavedT = tel.t;
+            saveMaint(maint);
+          }
+        }
         if (paintLayer.tick(tel.t)) patch.paintVersion = paintLayer.version;
         const f = tel.frame;
         if (f?.set) {
@@ -415,6 +430,11 @@ export const useApp = create<AppState>((set, get) => ({
   planMission: () => {
     const { skipIds: skip, zones } = get();
     get().send({ type: 'mission.plan', ...(skip.length ? { skip } : {}), ...(zones.length ? { zones } : {}) });
+  },
+  maint: loadMaint(),
+  service: (id) => {
+    set({ maint: serviced(get().maint, id) });
+    saveMaint(get().maint);
   },
   zones: loadZones(),
   addZone: (z) => {

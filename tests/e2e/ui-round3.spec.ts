@@ -135,3 +135,23 @@ test('field alerts: a fault vibrates the phone; the vibration can be switched of
   await page.reload();
   await expect(page.getByTestId('alerts-vibrate')).not.toBeChecked();
 });
+
+test('maintenance: live motor temperatures, a service reminder that fills up and is cleared, and the heavy-grass switch', async ({ page }) => {
+  await page.evaluate(() => localStorage.setItem('fm.maint.v1', JSON.stringify({ distM: 1200, sprayS: 11_000, paintL: 4, done: { nozzle: 0, filter: 0, wheels: 0 } })));
+  await page.reload();
+  await page.goto('/#config');
+  const card = page.getByTestId('maint-card');
+  await card.scrollIntoViewIfNeeded();
+  await expect(page.getByTestId('motor-state')).toHaveText('תקין', { timeout: 10_000 });
+  await expect(card).toContainText('°C');
+  const nozzle = page.getByTestId('service-nozzle');
+  await expect(nozzle).toContainText('הגיע הזמן');
+  await expect(nozzle).toContainText('3.1 מתוך 3.0');
+  await nozzle.getByRole('button', { name: 'בוצע' }).click();
+  await expect(nozzle).not.toContainText('הגיע הזמן');
+  await expect(nozzle.getByRole('button', { name: 'בוצע' })).toBeDisabled();
+  expect(await page.evaluate(() => JSON.parse(localStorage.getItem('fm.maint.v1')!).done.nozzle)).toBeGreaterThanOrEqual(11_000);
+  const heavy = page.getByTestId('heavy-grass');
+  await heavy.check();
+  await expect(heavy).toBeChecked();
+});

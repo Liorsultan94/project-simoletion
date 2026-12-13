@@ -4,7 +4,7 @@ export const CONFIG_UNITS: Record<string, string> = {
   'robot.footprint.length': 'm', 'robot.footprint.width': 'm', 'robot.massEmpty': 'kg',
   'robot.inertiaZ': 'kg·m²', 'robot.nozzleOffset.x': 'm', 'robot.nozzleOffset.y': 'm',
   'robot.antennaOffset.x': 'm', 'robot.antennaOffset.y': 'm',
-  'motor.tauSpeed': 's', 'motor.maxWheelRpm': 'rpm', 'motor.torqueCont': 'N·m', 'motor.torquePeak': 'N·m',
+  'motor.tauSpeed': 's', 'motor.maxWheelRpm': 'rpm', 'motor.torqueCont': 'N·m', 'motor.torquePeak': 'N·m', 'motor.thermalTauS': 's', 'motor.tempRiseContK': 'K', 'motor.ambientC': '°C', 'motor.tempWarnC': '°C', 'motor.tempLimitC': '°C',
   'limits.vTransitMax': 'm/s', 'limits.vManualMax': 'm/s', 'limits.aMax': 'm/s²',
   'limits.omegaMax': 'rad/s', 'limits.alphaMax': 'rad/s²',
   'ground.slipUpdateS': 's', 'ground.slopePct': '%',

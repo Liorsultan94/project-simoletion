@@ -17,11 +17,11 @@ import type { TemplateId as FieldTemplateId } from '../fields/types.js';
 
 export type FaultId =
   | 'rtk_float' | 'rtk_lost' | 'rtk_jump' | 'wheel_slip' | 'calib_error' | 'imu_bias'
-  | 'nozzle_clog' | 'valve_stuck' | 'pump_fail' | 'low_battery' | 'obstacle' | 'link_drop' | 'slope';
+  | 'nozzle_clog' | 'valve_stuck' | 'pump_fail' | 'low_battery' | 'obstacle' | 'link_drop' | 'slope' | 'heavy_grass';
 
 export const FAULT_IDS: readonly FaultId[] = [
   'rtk_float', 'rtk_lost', 'rtk_jump', 'wheel_slip', 'calib_error', 'imu_bias',
-  'nozzle_clog', 'valve_stuck', 'pump_fail', 'low_battery', 'obstacle', 'link_drop', 'slope',
+  'nozzle_clog', 'valve_stuck', 'pump_fail', 'low_battery', 'obstacle', 'link_drop', 'slope', 'heavy_grass',
 ];
 
 export type Command =
@@ -80,6 +80,8 @@ export interface Telemetry {
     home?: { state: 'going' | 'docked'; reason: 'tank' | 'battery' };
     /** Stopped for an obstacle; carries on by itself once the way is clear (decision 56). */
     obstacle?: true;
+    /** Paused for the drive motors to cool down; carries on by itself (decision 58). */
+    cooling?: true;
   };
   /** Pose EKF health (spec ch. 8). */
   ekf?: {
@@ -106,6 +108,8 @@ export interface Telemetry {
   };
   /** SIMULATION ONLY. */
   truth?: { x: number; y: number; theta: number; /** simulated obstacles (world), for drawing */ obstacles?: { x: number; y: number; r: number }[] };
+  /** Drive motors (decision 58): winding temperature from the thermal model [°C], torque [N·m], and whether they are stopped to cool down. */
+  motor?: { tempL: number; tempR: number; torqueL: number; torqueR: number; cooling: boolean };
   /** Front distance sensor: distance to the nearest thing in its cone [m]; absent when nothing is seen (decision 56). */
   range?: number;
 }

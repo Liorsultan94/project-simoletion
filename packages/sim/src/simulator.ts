@@ -1,6 +1,6 @@
 import {
   applyConfigPatch, bodyToWorld, buildCustomField, buildField, enuToLatLon, fieldFrameFromAB, MissionExecutor,
-  mulberry32, planMission, PoseEKF, worldToField, wrapAngle, ScanExecutor, frameInSite,
+  mulberry32, planMission, PoseEKF, worldToField, wrapAngle, ScanExecutor, frameInSite, stepWinding, derateNext,
   type FieldDef, type MissionPlan, type ScanMsg, type SiteRect,
   type Command, type Config, type EventMsg, type FieldFrame, type GnssFix, type Pose, type Rng,
   type FaultId, type PaintTiles, type PlanMsg, type RobotState, type Telemetry, type Vec2,
@@ -142,6 +142,16 @@ export class Simulator {
   range: number | null = null;
   /** Stopped for an obstacle (PAUSED), waiting for the way to clear. */
   obstacleHold = false;
+  /** Motor winding temperatures from the thermal model, and the torques that heat them (decision 58). */
+  private motorTemp: PerWheel;
+  private motorTorque: PerWheel = { L: 0, R: 0 };
+  /** A winding passed the limit: the drive stops until it is back below the warning level. */
+  private cooling = false;
+  /** The job was paused for the motors to cool, and carries on by itself once they have. */
+  private coolHold = false;
+  private hotWarned = false;
+  /** Rolling-resistance factor of the heavy-grass fault. */
+  private heavyK = 4;
   private clearSince: number | null = null;
   private readonly rangeRng: Rng;
   /** Where the job started: the robot comes back here for paint or a battery (decision 55). Field frame. */
@@ -201,6 +211,7 @@ export class Simulator {
     this.tankEst = init.config.paint.initialL;
     this.prevNozzleF = worldToField(this.frame, bodyToWorld(this.truth, init.config.robot.nozzleOffset));
     this.voltMeas = ocvFromSoc(init.config, this.soc);
+    this.motorTemp = { L: this.config.motor.ambientC, R: this.config.motor.ambientC };
   }
 
   // ------------------------------------------------------------------ commands
@@ -424,6 +435,7 @@ export class Simulator {
           // an empty tank would pause the job again at once: refill first
           if (this.tankEst < 0.1) return this.emit('warn', 'resume.tankEmpty', 'The tank is empty');
           if (this.obstacleHold) return this.emit('warn', 'resume.obstacle', 'Something is in the way');
+          if (this.cooling) return this.emit('warn', 'resume.motorHot', 'The motors are still cooling');
           if (this.homeReason === 'tank' && this.needsPaintHome()) return this.emit('warn', 'resume.tankLow', 'Not enough paint for the next line');
           if (this.homeReason === 'battery' && this.voltMeas < this.config.safety.homeVolt) return this.emit('warn', 'resume.batteryLow', 'Swap the battery first');
           this.homeReason = null;
@@ -456,6 +468,7 @@ export class Simulator {
           if (cmd.fault === 'nozzle_clog') this.paint.kclog = cmd.params?.k ?? 0.5;
           if (cmd.fault === 'rtk_jump') this.gnssJump = cmd.params?.m ?? 0.5;
           if (cmd.fault === 'imu_bias') this.gyroBias += cmd.params?.b ?? 0.02;
+          if (cmd.fault === 'heavy_grass') this.heavyK = cmd.params?.k ?? 4;
         } else {
           this.injected.delete(cmd.fault);
           if (cmd.fault === 'nozzle_clog') this.paint.kclog = 1;
@@ -601,7 +614,8 @@ export class Simulator {
 
     // driver: first-order speed loop with torque and rpm saturation (spec ch. 5.2)
     const mass = robotMass(c, this.tankL);
-    const aMax = wheelAccelMax(c, mass);
+    const cg = this.groundConfig();
+    const aMax = wheelAccelMax(cg, mass);
     const vMax = wheelSpeedMax(c);
     const before = { ...this.vWheel };
     let limited = false;
@@ -612,6 +626,17 @@ export class Simulator {
       this.wheelAngle[s] += (r.v / c.robot.wheelRadius) * dt;
     }
     if (limited) this.torqueSinceTlm = true;
+    // winding temperatures (decision 58): the torque each wheel needs for rolling resistance and acceleration
+    const frollT = rollingForcePerWheel(cg, mass);
+    for (const s of ['L', 'R'] as const) {
+      const a = (this.vWheel[s] - before[s]) / dt;
+      // rolling resistance only while the wheel turns; standing still the wheel holds no torque
+      const dir = Math.abs(this.vWheel[s]) > 1e-3 ? Math.sign(this.vWheel[s]) : 0;
+      this.motorTorque[s] = c.robot.wheelRadius * (frollT * dir + (mass / 2) * a);
+      this.motorTemp[s] = stepWinding(this.motorTemp[s], this.motorTorque[s], dt, {
+        tauS: c.motor.thermalTauS, riseContK: c.motor.tempRiseContK, torqueCont: c.motor.torqueCont, ambientC: c.motor.ambientC,
+      });
+    }
     if (limited && this.t - this.torqueWarnT > 2) {
       this.torqueWarnT = this.t;
       this.emit('warn', 'warn.torque_limit', 'Motor at torque limit, acceleration clipped');
@@ -639,7 +664,7 @@ export class Simulator {
     this.prevNozzleF = nozzleF;
 
     // battery (spec ch. 13)
-    const froll = rollingForcePerWheel(c, mass);
+    const froll = rollingForcePerWheel(cg, mass);
     this.powerW = batteryPower(
       c,
       [
@@ -696,6 +721,45 @@ export class Simulator {
   }
 
   /** Stop for an obstacle while working; carry on by itself once the way has been clear for a while. */
+  /** The ground as the wheels feel it: deep or wet grass (sim fault) multiplies the rolling resistance. */
+  private groundConfig(): Config {
+    if (!this.injected.has('heavy_grass')) return this.config;
+    return { ...this.config, ground: { ...this.config.ground, rollingCoeff: this.config.ground.rollingCoeff * this.heavyK } };
+  }
+
+  /**
+   * Motor overheating (decision 58), robot side: the temperatures come from the model the robot runs
+   * on the driver's current. Warn once above tempWarnC; at tempLimitC stop the job (spray shut) and
+   * let the motors cool; carry on by itself once both are back below tempWarnC.
+   */
+  private thermalStep(): void {
+    const m = this.config.motor;
+    const hot = Math.max(this.motorTemp.L, this.motorTemp.R);
+    if (hot >= m.tempWarnC && !this.hotWarned) {
+      this.hotWarned = true;
+      this.emit('warn', 'motor.hot', 'A drive motor is running hot', { c: Math.round(hot) });
+    } else if (hot < m.tempWarnC - 5) this.hotWarned = false;
+    const was = this.cooling;
+    this.cooling = derateNext(this.cooling, hot, m.tempWarnC, m.tempLimitC);
+    if (this.cooling && !was) {
+      this.emit('fault', 'motor.overheat', 'Drive motor too hot — stopped to cool down', { c: Math.round(hot) });
+      if (this.state === 'MARKING' || this.state === 'READY') {
+        this.state = 'PAUSED';
+        this.paint.setValve(false, this.t);
+        this.coolHold = true;
+      }
+    }
+    if (this.coolHold && (this.state !== 'PAUSED' || !this.exec)) this.coolHold = false;
+    if (!this.cooling && was) {
+      this.emit('info', 'motor.cooled', 'Motors cooled down');
+      if (this.coolHold && this.exec) {
+        this.coolHold = false;
+        this.exec.restartItem();
+        this.state = 'READY';
+      }
+    }
+  }
+
   private obstacleStep(): void {
     const c = this.config.safety;
     if ((this.state === 'MARKING' || this.state === 'READY') && this.range !== null && this.range < c.obstacleStopM) {
@@ -785,6 +849,7 @@ export class Simulator {
       return;
     }
     this.range = this.senseRange();
+    this.thermalStep();
     this.obstacleStep();
     if (this.state === 'MARKING' && this.exec) {
       this.homeCheck();
@@ -835,7 +900,7 @@ export class Simulator {
     let target = this.state === 'IDLE' ? this.teleop : { v: 0, omega: 0 };
     // manual driving: no driving forward into something the sensor sees
     if (target.v > 0 && this.range !== null && this.range < c.safety.obstacleStopM) target = { v: 0, omega: target.omega };
-    if (this.state === 'ESTOP') {
+    if (this.state === 'ESTOP' || this.cooling) {
       this.shaped = { v: 0, omega: 0 };
     } else {
       this.shaped = {
@@ -1020,6 +1085,7 @@ export class Simulator {
               ? { home: { state: this.exec.atHome ? ('docked' as const) : ('going' as const), reason: this.homeReason } }
               : {}),
             ...(this.obstacleHold ? { obstacle: true as const } : {}),
+            ...(this.coolHold ? { cooling: true as const } : {}),
           }
         : undefined,
       frame: { A: { ...this.frame.A }, alpha: this.frame.alpha, set: this.originSet },
@@ -1041,6 +1107,7 @@ export class Simulator {
       ctrl: this.ctrlTelemetry(),
       truth: { ...this.truth, ...(this.obstacles.length ? { obstacles: this.obstacles.map((o) => ({ ...o })) } : {}) },
       ...(this.range !== null ? { range: this.range } : {}),
+      motor: { tempL: this.motorTemp.L, tempR: this.motorTemp.R, torqueL: this.motorTorque.L, torqueR: this.motorTorque.R, cooling: this.cooling },
     };
   }
 
