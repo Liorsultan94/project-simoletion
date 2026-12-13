@@ -981,6 +981,12 @@ button.fault.on .switch::after { inset-inline-start: auto; inset-inline-end: 2px
 .demo-steps i.done { background: var(--green); }
 .demo-steps i.now { background: #c4b5fd; box-shadow: 0 0 0 3px rgb(196 181 253 / 0.35); }
 .demo-cap .btn { flex-shrink: 0; }
+/* no-go zone tool (decision 57): one quiet line over the map */
+.lines .zoned { display: inline-flex; color: var(--red, #dc2626); }
+.lines .zoned svg { width: 14px; height: 14px; }
+.map-canvas.drawing { cursor: crosshair; touch-action: none; }
+.zone-hint { position: absolute; z-index: 6; bottom: 20px; inset-inline-start: 50%; transform: translateX(50%); display: flex; align-items: center; gap: 14px; padding: 8px 14px; border-radius: 999px; background: var(--surface); color: var(--text); font-size: 13px; box-shadow: var(--shadow-float); white-space: nowrap; }
+.zone-hint .link { background: none; border: 0; padding: 0; color: var(--accent); font: inherit; font-weight: 600; cursor: pointer; }
 @media (max-width: 640px) { .demo-cap { bottom: auto; top: 108px; padding: 10px 12px; } .demo-text b { font-size: 15px; } }
 
 /* ---- night mode (decision 40): same tokens, dark values; screen only, print stays on white ---- */

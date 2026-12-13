@@ -5,6 +5,7 @@ import type { Config } from '../config/schema.js';
 import type { GnssFix } from '../protocol/messages.js';
 import { lineSeg, Path } from '../planner/path.js';
 import type { MissionPlan, PlanItem } from '../planner/plan.js';
+import { routeAround } from '../planner/zones.js';
 
 /** What the robot software knows each control tick (field frame). */
 export interface Sense {
@@ -158,7 +159,7 @@ export class MissionExecutor {
       const h = this.homeTarget;
       const d = Math.hypot(h.x - x.pose.x, h.y - x.pose.y);
       const park: Phase = { kind: 'parked' };
-      this.phase = d < 0.05 ? park : { kind: 'turn', target: Math.atan2(h.y - x.pose.y, h.x - x.pose.x), next: { kind: 'transit', path: new Path([lineSeg({ x: x.pose.x, y: x.pose.y }, h)]), s: 0, then: park } };
+      this.phase = d < 0.05 ? park : this.legs(x.pose, h, park);
     }
     if (this.phase?.kind === 'parked') {
       this.atHome = true;
@@ -178,13 +179,9 @@ export class MissionExecutor {
       const r = this.phase;
       const d = Math.hypot(r.target.x - x.pose.x, r.target.y - x.pose.y);
       const align: Phase = { kind: 'turn', target: r.heading, next: r.next };
+      // short way back: reverse is not used (spec: forward only), so turn round and drive
       if (d < 0.01) this.phase = align;
-      else {
-        const dir = Math.atan2(r.target.y - x.pose.y, r.target.x - x.pose.x);
-        // short way back: reverse is not used (spec: forward only), so turn round and drive
-        const path = new Path([lineSeg({ x: x.pose.x, y: x.pose.y }, r.target)]);
-        this.phase = { kind: 'turn', target: dir, next: { kind: 'transit', path, s: 0, then: align } };
-      }
+      else this.phase = this.legs(x.pose, r.target, align);
     }
     const ph = this.phase;
     const lim = c.limits;
@@ -213,7 +210,7 @@ export class MissionExecutor {
       return { v: 0, omega: 0, valve: true };
     }
 
-    if (ph.kind === 'parked') return stop;
+    if (ph.kind === 'parked' || ph.kind === 'resume') return stop;
 
     // follow a path (transit or paint)
     const path = ph.path;
@@ -312,9 +309,24 @@ export class MissionExecutor {
     const target = it.kind === 'dot' ? it.dot! : it.leadIn;
     const d = Math.hypot(target.x - pose.x, target.y - pose.y);
     if (d < 0.03) return this.afterTransit(it, pose);
-    const path = new Path([lineSeg({ x: pose.x, y: pose.y }, target)]);
-    const dir = Math.atan2(target.y - pose.y, target.x - pose.x);
-    return { kind: 'turn', target: dir, next: { kind: 'transit', path, s: 0 } };
+    return this.legs(pose, target);
+  }
+
+  /**
+   * Drive to `target` in straight legs, round any no-go zones (decision 57): turn to face each leg,
+   * then follow it. `then` follows the last leg (undefined: the item's alignment and paint).
+   */
+  private legs(pose: Pose, target: Vec2, then?: Phase): Phase {
+    const z = this.plan.zones;
+    const pts = z?.length ? routeAround({ x: pose.x, y: pose.y }, target, z, this.plan.zoneMargin ?? 0) : [{ x: pose.x, y: pose.y }, target];
+    let next: Phase | undefined = then;
+    for (let i = pts.length - 2; i >= 0; i--) {
+      const a = pts[i]!;
+      const b = pts[i + 1]!;
+      const leg: Phase = { kind: 'transit', path: new Path([lineSeg(a, b)]), s: 0, ...(next ? { then: next } : {}) };
+      next = { kind: 'turn', target: Math.atan2(b.y - a.y, b.x - a.x), next: leg };
+    }
+    return next!;
   }
 
   private afterTransit(it: PlanItem, _pose: Pose): Phase {

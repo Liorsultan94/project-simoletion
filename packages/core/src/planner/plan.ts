@@ -3,6 +3,7 @@ import type { Vec2 } from '../math/vec2.js';
 import type { Pose } from '../geo/frames.js';
 import type { FieldDef, Primitive } from '../fields/types.js';
 import { arcSeg, lineSeg, Path, segAt, segFromPrimitive, type Seg } from './path.js';
+import { inZones, routeAround, routeLength, type Zone } from './zones.js';
 
 /** One thing to mark: a chain of lines/arcs painted without stopping, or a dot. Field frame. */
 export interface PlanItem {
@@ -33,6 +34,11 @@ export interface MissionPlan {
   estEnergyWh: number;
   /** Time the planner took [ms]. */
   planMs: number;
+  /** No-go zones the robot drives around, and how far it keeps from them [m] (decision 57). */
+  zones?: Zone[];
+  zoneMargin?: number;
+  /** Primitive ids left out because they run through a zone. */
+  skippedIds?: string[];
 }
 
 export interface PlanOptions {
@@ -51,6 +57,9 @@ export interface PlanOptions {
   litresPerDot: number;
   /** Average electrical power while working [W] (energy estimate). */
   avgPowerW: number;
+  /** No-go zones (decision 57) and the clearance kept from them [m]. */
+  zones?: Zone[];
+  zoneMargin?: number;
 }
 
 const HEADING_TOL = (3 * Math.PI) / 180;
@@ -156,18 +165,33 @@ function endPose(it: PlanItem): Pose {
   return { x: it.leadOut.x, y: it.leadOut.y, theta: e.theta };
 }
 
-/** Transit time from a pose to the start of an item: straight drive + in-place turns. */
+/** Transit time from a pose to the start of an item: straight legs (round any no-go zones) + in-place turns. */
 function transitCost(from: Pose, to: Pose, o: PlanOptions): { s: number; d: number } {
-  const d = Math.hypot(to.x - from.x, to.y - from.y);
-  let turns = 0;
+  const pts = o.zones?.length ? routeAround(from, to, o.zones, o.zoneMargin ?? 0) : [from, to];
+  const d = routeLength(pts);
+  let turns = Math.max(0, pts.length - 2);
   if (d > 0.05) {
-    const dir = Math.atan2(to.y - from.y, to.x - from.x);
-    if (Number.isFinite(from.theta) && Math.abs(wrapAngle(dir - from.theta)) > 0.1) turns++;
-    if (Number.isFinite(to.theta) && Math.abs(wrapAngle(to.theta - dir)) > 0.1) turns++;
+    const a = pts[0]!;
+    const b = pts[1]!;
+    const y = pts[pts.length - 2]!;
+    const z = pts[pts.length - 1]!;
+    const dir0 = Math.atan2(b.y - a.y, b.x - a.x);
+    const dir1 = Math.atan2(z.y - y.y, z.x - y.x);
+    if (Number.isFinite(from.theta) && Math.abs(wrapAngle(dir0 - from.theta)) > 0.1) turns++;
+    if (Number.isFinite(to.theta) && Math.abs(wrapAngle(to.theta - dir1)) > 0.1) turns++;
   } else if (Number.isFinite(from.theta) && Number.isFinite(to.theta) && Math.abs(wrapAngle(to.theta - from.theta)) > 0.1) {
     turns++;
   }
   return { s: d / o.vTransit + turns * o.turnPenaltyS, d };
+}
+
+/** Does painting this item (lead-in and lead-out included) take the robot into a no-go zone? */
+function itemInZones(it: PlanItem, zones: readonly Zone[], margin: number): boolean {
+  if (it.kind === 'dot') return inZones(it.dot!, zones, margin);
+  const first = new Path(it.segs);
+  const path = new Path([lineSeg(it.leadIn, first.start.p), ...it.segs, lineSeg(first.end.p, it.leadOut)]);
+  for (let s = 0; s <= path.length; s += 0.05) if (inZones(path.at(s).p, zones, margin)) return true;
+  return inZones(path.end.p, zones, margin);
 }
 
 /**
@@ -185,6 +209,17 @@ export function planMission(field: FieldDef, from: Pose, o: PlanOptions, now: ()
     if (p.kind !== 'dot') continue;
     const it: PlanItem = { kind: 'dot', ids: [p.id], segs: [], dot: p.p, leadIn: p.p, leadOut: p.p, length: 0, vPaint: 0 };
     nodes.push({ item: it, flipped: it });
+  }
+
+  // lines that run through a no-go zone are left out (decision 57)
+  const skippedIds: string[] = [];
+  if (o.zones?.length) {
+    for (let i = nodes.length - 1; i >= 0; i--) {
+      if (itemInZones(nodes[i]!.item, o.zones, o.zoneMargin ?? 0)) {
+        skippedIds.push(...nodes[i]!.item.ids);
+        nodes.splice(i, 1);
+      }
+    }
   }
 
   // greedy nearest neighbour, each item from either end
@@ -267,6 +302,7 @@ export function planMission(field: FieldDef, from: Pose, o: PlanOptions, now: ()
     estPaintL: paintLen * o.litresPerM + dots * o.litresPerDot,
     estEnergyWh: (o.avgPowerW * estTimeS) / 3600,
     planMs: now() - t0,
+    ...(o.zones?.length ? { zones: o.zones, zoneMargin: o.zoneMargin ?? 0, skippedIds } : {}),
   };
 }
 
@@ -275,7 +311,8 @@ export function transitPolyline(plan: MissionPlan, from: Pose): Vec2[][] {
   const out: Vec2[][] = [];
   let p: Vec2 = { x: from.x, y: from.y };
   for (const it of plan.items) {
-    out.push([p, it.leadIn]);
+    const to = it.kind === 'dot' ? it.dot! : it.leadIn;
+    out.push(plan.zones?.length ? routeAround(p, to, plan.zones, plan.zoneMargin ?? 0) : [p, to]);
     p = endPose(it);
   }
   return out;

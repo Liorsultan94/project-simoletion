@@ -10,9 +10,28 @@ import type { Transport } from '../transport/Transport';
 import { NullTransport } from '../transport/NullTransport';
 import { SimTransport } from '../transport/SimTransport';
 import { t, tk } from '../i18n';
+import { eventParams } from '../i18n/eventParams';
 import { alert, alertKind } from '../ui/alerts';
 import { paintLayer } from '../canvas/paintLayer';
 import type { MissionResults } from '@fm/sim';
+import type { Zone } from '@fm/core';
+
+const ZONES_KEY = 'fm.zones.v1';
+function loadZones(): Zone[] {
+  try {
+    const v = JSON.parse(localStorage.getItem(ZONES_KEY) ?? '[]') as unknown;
+    return Array.isArray(v) ? v.filter((z): z is Zone => z && [z.u0, z.v0, z.u1, z.v1].every(Number.isFinite)) : [];
+  } catch {
+    return [];
+  }
+}
+function saveZones(z: Zone[]) {
+  try {
+    localStorage.setItem(ZONES_KEY, JSON.stringify(z));
+  } catch {
+    /* private mode */
+  }
+}
 
 export const SCREENS = ['map', 'field', 'drive', 'logs', 'results', 'settings'] as const;
 export type Screen = (typeof SCREENS)[number];
@@ -111,6 +130,11 @@ interface AppState {
   toggleSkip(ids: string[]): void;
   /** Ask the robot for a plan of the lines not left out. */
   planMission(): void;
+  /** No-go zones, field frame (decision 57); kept between visits, cleared by a new scan. */
+  zones: Zone[];
+  addZone(z: Zone): void;
+  removeZone(i: number): void;
+  clearZones(): void;
 
   fieldTemplate: FieldTemplateId;
   setFieldTemplate(t: FieldTemplateId): void;
@@ -286,7 +310,7 @@ export const useApp = create<AppState>((set, get) => ({
         set((s) => ({ events: [...s.events.slice(-(EVENTS_MAX - 1)), ev] }));
         const kind = alertKind(ev);
         if (kind) {
-          const text = tk(`event.${ev.code}`);
+          const text = tk(`event.${ev.code}`, eventParams(ev));
           alert(kind, text === `event.${ev.code}` ? ev.message : text);
         }
         if (ev.code === 'mission.done' && ev.data) set({ results: ev.data as MissionResults });
@@ -298,7 +322,7 @@ export const useApp = create<AppState>((set, get) => ({
           get().toast(t('event.paint.refilled'), 'ok');
         }
         if (ev.level !== 'info' && ev.code !== 'estop') {
-          const text = tk(`event.${ev.code}`);
+          const text = tk(`event.${ev.code}`, eventParams(ev));
           get().toast(text === `event.${ev.code}` ? ev.message : text, ev.level === 'fault' ? 'danger' : 'warn');
         }
       }),
@@ -336,7 +360,12 @@ export const useApp = create<AppState>((set, get) => ({
   },
   site: null,
   scanBoundary: [],
-  startScan: () => get().send({ type: 'site.scan', action: 'start' }),
+  startScan: () => {
+    // a new area: zones drawn for the old one no longer mean anything
+    set({ zones: [] });
+    saveZones([]);
+    get().send({ type: 'site.scan', action: 'start' });
+  },
   stopScan: () => get().send({ type: 'site.scan', action: 'stop' }),
   fieldConfirmed: false,
   confirmField: () => {
@@ -384,8 +413,24 @@ export const useApp = create<AppState>((set, get) => ({
     if (get().telemetry?.state === 'PLANNED') get().planMission();
   },
   planMission: () => {
-    const skip = get().skipIds;
-    get().send(skip.length ? { type: 'mission.plan', skip } : { type: 'mission.plan' });
+    const { skipIds: skip, zones } = get();
+    get().send({ type: 'mission.plan', ...(skip.length ? { skip } : {}), ...(zones.length ? { zones } : {}) });
+  },
+  zones: loadZones(),
+  addZone: (z) => {
+    set({ zones: [...get().zones, z] });
+    saveZones(get().zones);
+    if (get().telemetry?.state === 'PLANNED') get().planMission();
+  },
+  clearZones: () => {
+    set({ zones: [] });
+    saveZones([]);
+    if (get().telemetry?.state === 'PLANNED') get().planMission();
+  },
+  removeZone: (i) => {
+    set({ zones: get().zones.filter((_, k) => k !== i) });
+    saveZones(get().zones);
+    if (get().telemetry?.state === 'PLANNED') get().planMission();
   },
 
   fieldTemplate: initialField.template,

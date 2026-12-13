@@ -17,13 +17,13 @@ import { BottomSheet } from '../components/BottomSheet';
 import { SheetHead } from '../components/SheetHead';
 import { SegPill } from '../components/SegPill';
 import { useWide } from '../hooks/useMedia';
-import { zoomAt, type Camera } from '../canvas/camera';
+import { screenToWorld, zoomAt, type Camera } from '../canvas/camera';
 import { paintLayer } from '../canvas/paintLayer';
 import { fitCamera, fitPoints, renderScene, simGround, type Layers, type Viewport } from '../canvas/scene2d';
 import { drawOverlay } from '../canvas/overlay';
 import type { EngView } from '../canvas/engineer2d';
 import { EngineerPanel } from '../components/EngineerPanel';
-import { fieldToWorld } from '@fm/core';
+import { fieldToWorld, worldToField, type Zone } from '@fm/core';
 
 const Stadium3D = lazy(() => import('../three/Stadium3D'));
 const BOOT_KEY = 'fm.map.3d.booting'; // same key as in three/Stadium3D (kept here so the 3D chunk stays lazy)
@@ -125,6 +125,14 @@ export function MapScreen() {
     const skip = new Set(skipIds);
     return { ...field, primitives: field.primitives.filter((p) => !skip.has(p.id)) };
   }, [field, skipIds]);
+  // no-go zones (decision 57): drawn by dragging on the 2D map while the tool is on; a click on one removes it
+  const zones = useApp((s) => s.zones);
+  const [zoneTool, setZoneTool] = useState(false);
+  const [zoneDraft, setZoneDraft] = useState<Zone | null>(null);
+  const zoneToolRef = useRef(false);
+  zoneToolRef.current = zoneTool;
+  /** Where the current zone drag began (a ref: the pointer handlers are re-made on every redraw). */
+  const zoneStartRef = useRef<{ p: { x: number; y: number }; f: { x: number; y: number } } | null>(null);
   const site = useApp((s) => s.site);
   const scanBoundary = useApp((s) => s.scanBoundary);
   const scanning = tel?.state === 'SCANNING';
@@ -191,6 +199,7 @@ export function MapScreen() {
       if (!c || !ctx || vpRef.current.w === 0) return;
       renderScene(ctx, camRef.current, vpRef.current, {
         field: drawField, frame: fieldFrame, robot: pose, truth: tel?.truth ?? null, trail: scanning ? null : trail, paint: paintLayer, plan, planIndex, sigma: tel?.ekf ? Math.max(tel.ekf.sigmaX, tel.ekf.sigmaY) : undefined, look, layers: eng ? { ...layers, engineer: true } : layers, highlight,
+        zones, zoneDraft,
         obstacles: tel?.truth?.obstacles ?? null,
         beam: tel?.range !== undefined ? { x0: config.robot.casterOffsetX, half: (config.safety.obstacleFovDeg * Math.PI) / 360, d: tel.range } : null,
         scan: {
@@ -207,7 +216,7 @@ export function MapScreen() {
       });
       drawOverlay(ctx, camRef.current, vpRef.current);
     });
-  }, [drawField, fieldFrame, layers, highlight, trail, tracks, plan, planIndex, site, scanBoundary, scanning, tel?.ekf?.sigmaX, paintVersion, pose.x, pose.y, pose.theta, tel?.truth, look.state, look.tank, config, engView, tel?.truth?.obstacles, tel?.range]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [drawField, fieldFrame, layers, highlight, trail, tracks, plan, planIndex, site, scanBoundary, scanning, tel?.ekf?.sigmaX, paintVersion, pose.x, pose.y, pose.theta, tel?.truth, look.state, look.tank, config, engView, tel?.truth?.obstacles, tel?.range, zones, zoneDraft]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const fit = useCallback(() => {
     const narrow = vpRef.current.w < 600;
@@ -273,8 +282,18 @@ export function MapScreen() {
       const r = c.getBoundingClientRect();
       return { x: e.clientX - r.left, y: e.clientY - r.top };
     };
+    /** The field point under a pointer. */
+    const fieldAt = (p: { x: number; y: number }) => {
+      const [x, y] = screenToWorld(camRef.current, vpRef.current.w, vpRef.current.h, p.x, p.y);
+      return worldToField(useApp.getState().fieldFrame, { x, y });
+    };
     const down = (e: PointerEvent) => {
       c.setPointerCapture(e.pointerId);
+      if (zoneToolRef.current && pts.size === 0) {
+        const p = local(e);
+        zoneStartRef.current = { p, f: fieldAt(p) };
+        return;
+      }
       pts.set(e.pointerId, local(e));
       if (pts.size === 2) {
         const [a, b] = [...pts.values()] as [{ x: number; y: number }, { x: number; y: number }];
@@ -282,6 +301,12 @@ export function MapScreen() {
       }
     };
     const move = (e: PointerEvent) => {
+      const zoneStart = zoneStartRef.current;
+      if (zoneStart) {
+        const f = fieldAt(local(e));
+        setZoneDraft({ u0: zoneStart.f.x, v0: zoneStart.f.y, u1: f.x, v1: f.y });
+        return;
+      }
       const prev = pts.get(e.pointerId);
       if (!prev) return;
       const p = local(e);
@@ -300,6 +325,23 @@ export function MapScreen() {
       draw();
     };
     const up = (e: PointerEvent) => {
+      const zoneStart = zoneStartRef.current;
+      if (zoneStart) {
+        const p = local(e);
+        const f = fieldAt(p);
+        const st = useApp.getState();
+        if (Math.hypot(p.x - zoneStart.p.x, p.y - zoneStart.p.y) < 6) {
+          // a click: remove the zone under it, if any
+          const i = st.zones.findIndex((z) => f.x >= Math.min(z.u0, z.u1) && f.x <= Math.max(z.u0, z.u1) && f.y >= Math.min(z.v0, z.v1) && f.y <= Math.max(z.v0, z.v1));
+          if (i >= 0) st.removeZone(i);
+        } else {
+          const z = { u0: Math.min(zoneStart.f.x, f.x), v0: Math.min(zoneStart.f.y, f.y), u1: Math.max(zoneStart.f.x, f.x), v1: Math.max(zoneStart.f.y, f.y) };
+          if (z.u1 - z.u0 >= 0.3 && z.v1 - z.v0 >= 0.3) st.addZone(z);
+        }
+        zoneStartRef.current = null;
+        setZoneDraft(null);
+        return;
+      }
       pts.delete(e.pointerId);
       lastDist = 0;
     };
@@ -359,7 +401,22 @@ export function MapScreen() {
     <div className="map-wrap">
       {wide && <StageBar />}
       {view === '2d' ? (
-        <canvas ref={canvasRef} className="map-canvas" aria-label={t('map.title')} data-testid="map-canvas" />
+        <>
+          <canvas ref={canvasRef} className={`map-canvas${zoneTool ? ' drawing' : ''}`} aria-label={t('map.title')} data-testid="map-canvas" />
+          {zoneTool && (
+            <div className="zone-hint" role="status" data-testid="zone-hint">
+              <span>{t('map.zones.hint')}</span>
+              {zones.length > 0 && (
+                <button type="button" className="link" onClick={() => useApp.getState().clearZones()}>
+                  {t('map.zones.clear')}
+                </button>
+              )}
+              <button type="button" className="link" onClick={() => setZoneTool(false)}>
+                {t('map.zones.done')}
+              </button>
+            </div>
+          )}
+        </>
       ) : (
         <Suspense
           fallback={
@@ -429,6 +486,19 @@ export function MapScreen() {
             <button type="button" className={eng ? 'on' : ''} aria-pressed={eng} aria-label={t('map.engineer')} title={t('map.engineer')} onClick={toggleEng} data-testid="eng-btn">
               <Icon name="scope" />
             </button>
+            {wide && (
+              <button
+                type="button"
+                className={zoneTool ? 'on' : ''}
+                aria-pressed={zoneTool}
+                aria-label={t('map.zones')}
+                title={t('map.zones')}
+                onClick={() => setZoneTool((v) => !v)}
+                data-testid="zone-btn"
+              >
+                <Icon name="nogo" />
+              </button>
+            )}
             {isSim && wide && (
               <button
                 type="button"

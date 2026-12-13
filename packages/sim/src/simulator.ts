@@ -368,7 +368,18 @@ export class Simulator {
           litresPerM: w * (c.paint.wetThicknessMm / 1000) * 1000,
           litresPerDot: nozzleFlow(c, c.pump.setPressureBar) * c.paint.dotTimeS * 1000,
           avgPowerW: 76,
+          ...(cmd.zones?.length ? { zones: cmd.zones, zoneMargin: c.robot.footprint.width / 2 + 0.2 } : {}),
         }, () => performance.now());
+        if (this.plan.items.length === 0) {
+          this.plan = null;
+          return this.emit('warn', 'plan.nothing', 'Every line is left out');
+        }
+        if (this.plan.skippedIds?.length) {
+          // results are measured against what was actually marked
+          const out = new Set(this.plan.skippedIds);
+          this.markField = { ...mark, primitives: mark.primitives.filter((p) => !out.has(p.id)) };
+          this.emit('warn', 'plan.zoneSkip', `${this.plan.skippedIds.length} line parts run through a no-go zone and are left out`, { n: this.plan.skippedIds.length });
+        }
         this.planDirty = true;
         this.state = 'PLANNED';
         this.emit('info', 'plan.ready', 'Mission planned');

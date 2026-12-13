@@ -1,4 +1,4 @@
-import type { FieldDef, FieldFrame, Furniture, MissionPlan, Pose, Primitive, SiteRect, Vec2 } from '@fm/core';
+import { routeAround, type FieldDef, type FieldFrame, type Furniture, type MissionPlan, type Pose, type Primitive, type SiteRect, type Vec2, type Zone } from '@fm/core';
 import { applyWorldTransform, screenToWorld, type Camera } from './camera';
 import { getTextures, worldPattern } from './textures';
 import { drawStadium, stadiumGeom } from './stadium2d';
@@ -58,6 +58,9 @@ export interface Scene {
   spraying?: boolean;
   /** Sim time, for the mist's flicker. */
   t?: number;
+  /** No-go zones (field frame, decision 57) and the one being drawn. */
+  zones?: readonly Zone[] | null;
+  zoneDraft?: Zone | null;
   /** Simulated obstacles (world, decision 56). */
   obstacles?: ReadonlyArray<{ x: number; y: number; r: number }> | null;
   /** Front distance sensor: where it sits on the body, half its cone and the reading [m]. */
@@ -611,6 +614,7 @@ export function renderScene(ctx: CanvasRenderingContext2D, cam: Camera, vp: View
     }
     if (scene.highlight?.size) drawHighlight(ctx, cam, scene);
   }
+  if (scene.zones?.length || scene.zoneDraft) drawZones(ctx, cam, scene);
   if (scene.scan) drawScan(ctx, cam, scene.scan, !scene.field);
   if (!scene.guide && trailOn) drawTrail(ctx, cam, scene.trail!);
   if (scene.layers.paint && scene.paint && scene.paint.tiles.size) {
@@ -641,6 +645,43 @@ export function renderScene(ctx: CanvasRenderingContext2D, cam: Camera, vp: View
 }
 
 /** Training cones seen from above: orange with a white band, a soft shadow. */
+/** No-go zones: a faint red wash with fine hatching and a dashed edge; the one being drawn is lighter. */
+function drawZones(ctx: CanvasRenderingContext2D, cam: Camera, scene: Scene): void {
+  const px = 1 / cam.scale;
+  ctx.save();
+  ctx.translate(scene.frame.A.x, scene.frame.A.y);
+  ctx.rotate(scene.frame.alpha);
+  const all = [...(scene.zones ?? []).map((z) => ({ z, draft: false })), ...(scene.zoneDraft ? [{ z: scene.zoneDraft, draft: true }] : [])];
+  for (const { z, draft } of all) {
+    const u0 = Math.min(z.u0, z.u1);
+    const v0 = Math.min(z.v0, z.v1);
+    const w = Math.abs(z.u1 - z.u0);
+    const h = Math.abs(z.v1 - z.v0);
+    ctx.fillStyle = draft ? 'rgba(239, 68, 68, 0.10)' : 'rgba(239, 68, 68, 0.16)';
+    ctx.fillRect(u0, v0, w, h);
+    ctx.save();
+    ctx.beginPath();
+    ctx.rect(u0, v0, w, h);
+    ctx.clip();
+    ctx.strokeStyle = 'rgba(239, 68, 68, 0.35)';
+    ctx.lineWidth = 1 * px;
+    const step = 9 * px;
+    ctx.beginPath();
+    for (let d = -h; d < w; d += step) {
+      ctx.moveTo(u0 + d, v0);
+      ctx.lineTo(u0 + d + h, v0 + h);
+    }
+    ctx.stroke();
+    ctx.restore();
+    ctx.strokeStyle = 'rgba(239, 68, 68, 0.9)';
+    ctx.lineWidth = 1.5 * px;
+    ctx.setLineDash([6 * px, 4 * px]);
+    ctx.strokeRect(u0, v0, w, h);
+    ctx.setLineDash([]);
+  }
+  ctx.restore();
+}
+
 function drawObstacles(ctx: CanvasRenderingContext2D, cam: Camera, obs: ReadonlyArray<{ x: number; y: number; r: number }>): void {
   const px = 1 / cam.scale;
   ctx.save();
@@ -703,15 +744,23 @@ function drawRoute(ctx: CanvasRenderingContext2D, cam: Camera, scene: Scene, pla
       ctx.strokeStyle = done ? 'rgba(56, 189, 248, 0.25)' : 'rgba(56, 189, 248, 0.9)';
       ctx.lineWidth = 1.5 * px;
       ctx.setLineDash([5 * px, 5 * px]);
+      // the way the robot will drive: round any no-go zone (decision 57)
+      const path = plan.zones?.length ? routeAround(prev, it.leadIn, plan.zones, plan.zoneMargin ?? 0) : [prev, it.leadIn];
       ctx.beginPath();
-      ctx.moveTo(prev.x, prev.y);
-      ctx.lineTo(it.leadIn.x, it.leadIn.y);
+      ctx.moveTo(path[0]!.x, path[0]!.y);
+      for (const q of path.slice(1)) ctx.lineTo(q.x, q.y);
       ctx.stroke();
       ctx.setLineDash([]);
-      const a = Math.atan2(it.leadIn.y - prev.y, it.leadIn.x - prev.x);
-      const L = Math.hypot(it.leadIn.x - prev.x, it.leadIn.y - prev.y);
+      // the arrow sits on the longest stretch
+      let a0 = path[0]!;
+      let a1 = path[1]!;
+      for (let k = 1; k < path.length; k++) {
+        if (Math.hypot(path[k]!.x - path[k - 1]!.x, path[k]!.y - path[k - 1]!.y) > Math.hypot(a1.x - a0.x, a1.y - a0.y)) [a0, a1] = [path[k - 1]!, path[k]!];
+      }
+      const a = Math.atan2(a1.y - a0.y, a1.x - a0.x);
+      const L = Math.hypot(a1.x - a0.x, a1.y - a0.y);
       if (L > 14 * px) {
-        const m = { x: (prev.x + it.leadIn.x) / 2, y: (prev.y + it.leadIn.y) / 2 };
+        const m = { x: (a0.x + a1.x) / 2, y: (a0.y + a1.y) / 2 };
         const h = 6 * px;
         ctx.fillStyle = ctx.strokeStyle;
         ctx.beginPath();

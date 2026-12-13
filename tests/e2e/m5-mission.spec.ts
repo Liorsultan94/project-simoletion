@@ -202,3 +202,33 @@ test('low paint: the robot goes back to where it started; "I refilled the tank" 
   await act.click();
   await expect(act).toContainText('השהיה', { timeout: 10_000 });
 });
+
+test('no-go zones: drag a box on the map, the lines through it are left out, a click removes it', async ({ page, isMobile }) => {
+  test.skip(isMobile, 'the zone tool is on the desktop map');
+  test.setTimeout(150_000);
+  await scanAndConfirm(page);
+  const act = page.getByTestId('main-action');
+  await act.click();
+  await expect(act).toContainText('התחלת סימון');
+  await page.getByTestId('zone-btn').click();
+  await expect(page.getByTestId('zone-hint')).toBeVisible();
+  // a tall box over the middle of the open part of the map: the halfway line runs through it
+  const box = (await page.getByTestId('map-canvas').boundingBox())!;
+  const shift = Math.min(392, box.width / 2) / 2; // the side panel covers the map's right (start) edge
+  const cx = box.x + box.width / 2 - shift;
+  const cy = box.y + box.height / 2;
+  await page.mouse.move(cx - 15, cy - 40);
+  await page.mouse.down();
+  await page.mouse.move(cx, cy, { steps: 4 });
+  await page.mouse.move(cx + 15, cy + 40, { steps: 4 });
+  await page.mouse.up();
+  const zones = () => page.evaluate(() => JSON.parse(localStorage.getItem('fm.zones.v1') ?? '[]').length as number);
+  await expect.poll(zones).toBe(1);
+  await expect(page.locator('.toast', { hasText: 'אזור אסור' })).toBeVisible();
+  await expect(act).toContainText('התחלת סימון'); // planned again, still ready
+  // a click on the zone removes it
+  await page.mouse.click(cx, cy);
+  await expect.poll(zones).toBe(0);
+  await page.getByRole('button', { name: 'סיום' }).click();
+  await expect(page.getByTestId('zone-hint')).toBeHidden();
+});

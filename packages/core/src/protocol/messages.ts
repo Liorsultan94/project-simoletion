@@ -1,4 +1,5 @@
 import type { MissionPlan } from '../planner/plan.js';
+import type { Zone } from '../planner/zones.js';
 import type { Config, DeepPartial } from '../config/schema.js';
 import type { RobotState } from './version.js';
 import type { SiteRect } from '../control/scan.js';
@@ -33,7 +34,7 @@ export type Command =
   /** Find the grass area: drive around its edge and measure it (decision 30). */
   | { type: 'site.scan'; action: 'start' | 'stop' }
   /** skip: primitive ids to leave out this time (selective marking, decision 54). */
-  | { type: 'mission.plan'; skip?: string[] }
+  | { type: 'mission.plan'; skip?: string[]; /** no-go zones, field frame (decision 57) */ zones?: Zone[] }
   | { type: 'mission.start' }
   /** The battery was swapped for a full one (at the home point, decision 55). */
   | { type: 'battery.swap' }

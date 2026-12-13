@@ -57,7 +57,10 @@ export function LinesList({ field, selected, onSelect }: { field: FieldDef | nul
   // the choice is open until the robot starts marking
   const canChoose = !state || state === 'IDLE' || state === 'PLANNED' || state === 'DONE';
   const isSkipped = (g: LineGroup) => g.ids.every((id) => skip.has(id));
-  const total = groups.reduce((a, g) => a + (isSkipped(g) ? 0 : g.length), 0);
+  // parts the planner left out because they run through a no-go zone (decision 57)
+  const zoned = useMemo(() => new Set(plan?.skippedIds ?? []), [plan]);
+  const zonedShare = (g: LineGroup) => g.ids.filter((id) => zoned.has(id) && !skip.has(id)).length / Math.max(1, g.ids.length);
+  const total = groups.reduce((a, g) => a + (isSkipped(g) ? 0 : g.length * (1 - zonedShare(g))), 0);
   const painted = mission?.paintedLen ?? 0;
 
   return (
@@ -103,6 +106,11 @@ export function LinesList({ field, selected, onSelect }: { field: FieldDef | nul
                       </span>
                     )}
                     <span className="nm">{lineName(g.key)}</span>
+                    {!off && zonedShare(g) > 0 && (
+                      <span className="zoned" title={t('lines.zoned')} aria-label={t('lines.zoned')}>
+                        <Icon name="nogo" />
+                      </span>
+                    )}
                     {g.length < 0.05 ? (
                       <span className="meta">
                         {g.count > 1 ? t('lines.points', { n: g.count }) : t('lines.point')}

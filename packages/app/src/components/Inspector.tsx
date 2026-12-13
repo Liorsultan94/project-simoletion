@@ -3,6 +3,7 @@ import type { Telemetry } from '@fm/core';
 import { useApp } from '../store';
 import { Icon } from './Icon';
 import { t, tk } from '../i18n';
+import { eventParams } from '../i18n/eventParams';
 import { RobotGlyph } from './RobotGlyph';
 import { MainAction } from './MainAction';
 
@@ -152,9 +153,9 @@ const clock = (s: number) => {
 };
 
 /** Hebrew text for a robot event: the i18n string for its code, else the robot's own message. */
-export function eventText(e: { code: string; message: string }): string {
+export function eventText(e: { code: string; message: string; data?: unknown }): string {
   const k = `event.${e.code}`;
-  const s = tk(k);
+  const s = tk(k, eventParams(e));
   return s === k ? e.message : s;
 }
 
