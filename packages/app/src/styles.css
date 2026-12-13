@@ -1470,3 +1470,27 @@ main.screen:focus-visible { outline: 2px solid var(--accent); outline-offset: -2
   /* teal text on the soft teal fill needs a lighter teal at night (WCAG AA) */
   :root[data-theme='dark'] .state-badge, :root[data-theme='dark'] .tab[aria-current='page'], :root[data-theme='dark'] .loop-state.on { color: #2dd4bf; }
 }
+
+/* ---- X-ray robot in 3D (decision 53) ---- */
+.xray { position: absolute; inset: 0; pointer-events: none; z-index: 3; transition: opacity 0.25s; }
+.xray-lines { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; }
+.xray-lines path { fill: none; stroke: #fff; stroke-width: 1.4; opacity: 0.9; filter: drop-shadow(0 0 2px rgb(0 0 0 / 0.6)); visibility: hidden; }
+.xray-lines circle { fill: #2dd4bf; stroke: #fff; stroke-width: 1.5; visibility: hidden; }
+.xray-card { position: absolute; top: 0; left: 0; visibility: hidden; display: grid; align-content: center; gap: 1px; padding: 0 12px; border-radius: 12px;
+  background: rgb(12 18 30 / 0.82); color: #fff; backdrop-filter: blur(8px); -webkit-backdrop-filter: blur(8px); border: 1px solid rgb(255 255 255 / 0.12);
+  box-shadow: 0 6px 18px -6px rgb(0 0 0 / 0.5); box-sizing: border-box; overflow: hidden; }
+.xray-card::before { content: ''; position: absolute; inset-block: 9px; inset-inline-start: 0; width: 3px; border-radius: 3px; background: #2dd4bf; }
+.xray-card.warn::before { background: #fdb022; }
+.xray-card b { font-size: 12px; font-weight: 700; color: #cfe9e5; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.xray-card span { font-size: 12.5px; font-weight: 650; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; justify-self: start; }
+.xray-card.warn span { color: #fdb022; }
+.map-tools .xray-btn.on { background: #0f766e; color: #fff; }
+.xray-card.compact { padding: 0 10px; border-radius: 10px; }
+.xray-card.compact b { font-size: 11px; }
+.xray-card.compact span { font-size: 11.5px; }
+@media (prefers-reduced-motion: reduce) { .xray { transition: none; } }
+/* phones: the four camera views sit in a 2×2 block so every tool stays above the bottom sheet */
+@media (max-width: 959px) {
+  .map-page.phone .map-tools { justify-items: end; }
+  .map-page.phone .map-tools .cam-group { grid-template-columns: 44px 44px; width: 88px; }
+}

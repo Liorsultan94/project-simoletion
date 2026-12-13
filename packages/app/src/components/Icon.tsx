@@ -168,6 +168,15 @@ const paths: Record<string, ReactNode> = {
       <circle cx="12" cy="12" r="1.6" />
     </>
   ),
+  /** X-ray: a body outline with the parts inside. */
+  xray: (
+    <>
+      <rect x="3.5" y="5" width="17" height="12" rx="3.5" strokeDasharray="2.6 2.2" />
+      <rect x="7" y="8.5" width="4.5" height="5" rx="1" />
+      <circle cx="15.5" cy="11" r="2" />
+      <path d="M7 20h3M14 20h3" />
+    </>
+  ),
   /** Block diagram: two boxes and a feedback loop. */
   loop: (
     <>

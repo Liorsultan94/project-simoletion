@@ -11,8 +11,15 @@ export interface Robot3D {
   setLook(color: string, tank: number, spraying: boolean): void;
   /** Ground marker that keeps the robot findable from far away. */
   marker: THREE.Group;
+  /** X-ray: a see-through shell with the parts inside shown (decision 53). */
+  setXray(on: boolean): void;
+  /** Where each part's callout points, in the robot's own frame. */
+  anchors: Record<XrayPart, THREE.Vector3>;
   dispose(): void;
 }
+
+export const XRAY_PARTS = ['gnss', 'compute', 'imu', 'battery', 'drivers', 'motorL', 'motorR', 'tank', 'pump', 'valve'] as const;
+export type XrayPart = (typeof XRAY_PARTS)[number];
 
 function box(w: number, d: number, h: number, r: number, mat: THREE.Material): THREE.Mesh {
   const m = new THREE.Mesh(new RoundedBoxGeometry(w, d, h, 3, r), mat);
@@ -214,6 +221,102 @@ export function buildRobot(geo: RobotGeometry, opts: { ghost?: boolean } = {}): 
   spray.visible = false;
   group.add(spray);
 
+  // ---- X-ray internals (hidden until the shell turns see-through)
+  const inner = new THREE.Group();
+  inner.visible = false;
+  const glow = (color: number, e = 0.35) => M(new THREE.MeshStandardMaterial({ color, emissive: color, emissiveIntensity: e, roughness: 0.45, metalness: 0.15 }));
+  const pcb = glow(0x1a7f4b, 0.25);
+  const chip = M(new THREE.MeshStandardMaterial({ color: 0x111418, roughness: 0.5 }));
+  const cellMat = glow(0x2f6fdd, 0.3);
+  const copper = glow(0xc8742c, 0.35);
+  const pumpMat = glow(0x14b8a6, 0.3);
+  const valveMat = glow(0xe0483e, 0.35);
+  const hoseMat = M(new THREE.MeshStandardMaterial({ color: 0xf5f7fa, emissive: 0xffffff, emissiveIntensity: 0.15, roughness: 0.4 }));
+  const cableMat = M(new THREE.MeshStandardMaterial({ color: 0xd23b3b, roughness: 0.5 }));
+  const heat = M(new THREE.MeshStandardMaterial({ color: 0x8e99a6, roughness: 0.35, metalness: 0.8 }));
+  const add = (m: THREE.Mesh) => {
+    inner.add(m);
+    return m;
+  };
+  // battery: 8 LiFePO4 cells in two rows, behind the front bumper
+  const bx = X1 - 0.13;
+  for (let i = 0; i < 8; i++) {
+    const cell = add(new THREE.Mesh(new THREE.CylinderGeometry(0.027, 0.027, 0.13, 18), cellMat));
+    cell.position.set(bx + (i % 2 ? 0.03 : -0.03), -0.105 + Math.floor(i / 2) * 0.07, zBot + 0.075);
+  }
+  const busbar = add(new THREE.Mesh(new THREE.BoxGeometry(0.11, 0.27, 0.006), metal));
+  busbar.position.set(bx, 0, zBot + 0.143);
+  // control computer (Pi 5) and the ESP32 I/O board in the rear bay
+  const pi = add(new THREE.Mesh(new THREE.BoxGeometry(0.085, 0.056, 0.004), pcb));
+  pi.position.set(X0 + 0.1, 0.07, zTop - 0.035);
+  const soc = add(new THREE.Mesh(new THREE.BoxGeometry(0.02, 0.02, 0.006), chip));
+  soc.position.set(X0 + 0.1, 0.07, zTop - 0.03);
+  const esp = add(new THREE.Mesh(new THREE.BoxGeometry(0.05, 0.026, 0.004), pcb));
+  esp.position.set(X0 + 0.1, -0.06, zTop - 0.035);
+  const espChip = add(new THREE.Mesh(new THREE.BoxGeometry(0.018, 0.016, 0.005), chip));
+  espChip.position.set(X0 + 0.1, -0.06, zTop - 0.031);
+  // IMU on the centreline
+  const imu = add(new THREE.Mesh(new THREE.BoxGeometry(0.022, 0.022, 0.008), glow(0x8b5cf6, 0.5)));
+  imu.position.set(X0 + 0.19, 0, zTop - 0.035);
+  // dual motor driver with a finned heat sink, between the wheels
+  const drv = add(new THREE.Mesh(new THREE.BoxGeometry(0.1, 0.14, 0.03), M(new THREE.MeshStandardMaterial({ color: 0x2b3440, roughness: 0.5 }))));
+  drv.position.set(0.1, 0, zBot + 0.04);
+  for (let i = 0; i < 7; i++) {
+    const fin = add(new THREE.Mesh(new THREE.BoxGeometry(0.09, 0.004, 0.025), heat));
+    fin.position.set(0.1, -0.06 + i * 0.02, zBot + 0.068);
+  }
+  // hub motors: copper windings inside each motor pod
+  const motorAt: THREE.Vector3[] = [];
+  for (const sy of [1, -1]) {
+    const yc = sy * (geo.trackWidth / 2 - 0.07);
+    const wind = add(new THREE.Mesh(new THREE.CylinderGeometry(0.034, 0.034, 0.07, 20), copper));
+    wind.position.set(0, yc, R);
+    motorAt.push(new THREE.Vector3(0, sy * (geo.trackWidth / 2), R + 0.02));
+  }
+  // diaphragm pump under the tank, the solenoid valve over the nozzle, and the hose between them
+  const pump = add(new THREE.Mesh(new THREE.CylinderGeometry(0.035, 0.035, 0.07, 20), pumpMat));
+  pump.position.set(tx - 0.04, 0.1, zBot + 0.06);
+  const valve = add(new THREE.Mesh(new THREE.BoxGeometry(0.04, 0.03, 0.035), valveMat));
+  valve.position.set(0.0, 0, zBot + 0.04);
+  const hose = new THREE.CatmullRomCurve3([
+    new THREE.Vector3(tx, 0.02, zTop + 0.004),
+    new THREE.Vector3(tx - 0.02, 0.07, zBot + 0.14),
+    new THREE.Vector3(tx - 0.04, 0.1, zBot + 0.1),
+    new THREE.Vector3(tx - 0.12, 0.08, zBot + 0.06),
+    new THREE.Vector3(0.05, 0.02, zBot + 0.05),
+    new THREE.Vector3(0.0, 0, zBot + 0.04),
+  ]);
+  add(new THREE.Mesh(new THREE.TubeGeometry(hose, 48, 0.007, 8, false), hoseMat));
+  // main power cable from the battery to the driver and the bay
+  const cable = new THREE.CatmullRomCurve3([
+    new THREE.Vector3(bx - 0.03, -0.12, zBot + 0.14),
+    new THREE.Vector3(0.2, -0.13, zBot + 0.06),
+    new THREE.Vector3(0.12, -0.06, zBot + 0.06),
+    new THREE.Vector3(X0 + 0.2, -0.13, zBot + 0.12),
+    new THREE.Vector3(X0 + 0.1, -0.06, zTop - 0.035),
+  ]);
+  add(new THREE.Mesh(new THREE.TubeGeometry(cable, 48, 0.005, 6, false), cableMat));
+  group.add(inner);
+
+  // the parts that turn see-through, with their own opacity
+  const seeThrough: [THREE.Material & { opacity: number }, number][] = [
+    [shell, 0.12], [dark, 0.16], [orange, 0.3], [glass, 0.3], [tankMat, 0.35], [yellow, 0.45], [red, 0.5],
+  ];
+  const before = new Map<THREE.Material, { t: boolean; o: number; d: boolean }>();
+  seeThrough.forEach(([m]) => before.set(m, { t: m.transparent, o: m.opacity, d: m.depthWrite }));
+  const anchors: Record<XrayPart, THREE.Vector3> = {
+    gnss: new THREE.Vector3(0, 0, zTop + 0.3),
+    compute: new THREE.Vector3(X0 + 0.1, 0.07, zTop - 0.03),
+    imu: new THREE.Vector3(X0 + 0.19, 0, zTop - 0.03),
+    battery: new THREE.Vector3(bx, 0, zBot + 0.15),
+    drivers: new THREE.Vector3(0.1, 0, zBot + 0.08),
+    motorL: motorAt[0]!,
+    motorR: motorAt[1]!,
+    tank: new THREE.Vector3(tx, 0, zTop + th * 0.6),
+    pump: new THREE.Vector3(tx - 0.04, 0.1, zBot + 0.1),
+    valve: new THREE.Vector3(0, 0, zBot + 0.02),
+  };
+
   // ---- soft contact shadow (the sun's shadow map is too coarse for a 0.6 m robot on a 100 m field)
   const sc = document.createElement('canvas');
   sc.width = sc.height = 128;
@@ -266,6 +369,19 @@ export function buildRobot(geo: RobotGeometry, opts: { ghost?: boolean } = {}): 
       paint.position.set(tx, 0, zTop + 0.005 + h / 2);
       spray.visible = spraying;
     },
+    setXray(on) {
+      if (ghost) return;
+      inner.visible = on;
+      for (const [m, o] of seeThrough) {
+        const b = before.get(m)!;
+        m.transparent = on ? true : b.t;
+        m.opacity = on ? o : b.o;
+        m.depthWrite = on ? false : b.d;
+        m.needsUpdate = true;
+      }
+      shadowProxy.castShadow = !on;
+    },
+    anchors,
     dispose() {
       group.traverse((o) => {
         if ((o as THREE.Mesh).isMesh) (o as THREE.Mesh).geometry.dispose();

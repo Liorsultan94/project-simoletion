@@ -1,3 +1,4 @@
+import type { XrayData } from '../three/XrayCallouts';
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { TRACK_FADE_S, useApp } from '../store';
 import { useActiveField } from '../store/field';
@@ -150,6 +151,15 @@ export function MapScreen() {
   };
 
   const simSite = useMemo(() => (isSim ? simGround(config) : null), [isSim, config]);
+  // live values for the X-ray robot's callouts in 3D (robot-side telemetry only)
+  const xrayData = useMemo<XrayData | null>(() => (tel ? {
+    fix: tel.gnss.fix, hAcc: tel.gnss.hAcc, numSV: tel.gnss.numSV, rateHz: config.control.rateHz,
+    omega: tel.vel.omega, volt: tel.battery.volt, soc: tel.battery.soc, powerW: tel.battery.powerW,
+    vL: tel.vel.vL, vR: tel.vel.vR, cmdL: tel.ctrl ? tel.ctrl.cmd.vL : null, cmdR: tel.ctrl ? tel.ctrl.cmd.vR : null,
+    torqueLimited: !!tel.ctrl?.torqueLimited, wheelRadius: config.robot.wheelRadius,
+    tankL: tel.paint.tankL, tankMax: config.paint.tankVolumeL, pressureBar: tel.paint.pressureBar,
+    pumpOn: tel.paint.pumpOn, valveOpen: tel.paint.valveOpen,
+  } : null), [tel, config]);
   const engView: EngView | null = useMemo(() => {
     if (!eng || !tel) return null;
     const tr = tel.ctrl?.track;
@@ -356,6 +366,7 @@ export function MapScreen() {
             spraying={!!tel?.paint.valveOpen && (tel?.paint.flowLmin ?? 0) > 0}
             onFail={() => setViewMode('2d')}
             tools={wide ? undefined : layersMenu}
+            xrayData={xrayData}
           />
         </Suspense>
       )}

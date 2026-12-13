@@ -22,7 +22,7 @@ import { paintLayer } from '../canvas/paintLayer';
 import { runOff } from '../canvas/scene2d';
 import { buildFurniture, disposeGroup } from './furniture3d';
 import { buildGround, buildSurroundings, createSky, SUN_DIR, type Ground, type Surroundings } from './environment';
-import { buildRobot, type Robot3D } from './robot3d';
+import { XRAY_PARTS, type XrayPart, buildRobot, type Robot3D } from './robot3d';
 
 /** Where the automatic 3D quality level is remembered on this device. */
 export const QUALITY_KEY = 'fm.3d.quality';
@@ -49,7 +49,11 @@ export function softwareGL(r: THREE.WebGLRenderer): boolean {
   }
 }
 
-export type CamPreset = 'broadcast' | 'top' | 'end' | 'robot';
+export type CamPreset = 'broadcast' | 'top' | 'end' | 'robot' | 'xray';
+/** Presets that ride along with the robot. */
+const follows = (p: CamPreset | null) => p === 'robot' || p === 'xray';
+/** A part's callout anchor on the screen (CSS px in the host), for the X-ray labels. */
+export interface XrayPoint { id: XrayPart; x: number; y: number; hidden: boolean }
 
 const BASE_FOV = 40;
 
@@ -121,6 +125,9 @@ export class StadiumEngine {
   /** Aspect of the part of the canvas that is not covered (presets frame for this). */
   private visAspect = 1;
   onPresetChange: ((p: CamPreset | null) => void) | null = null;
+  /** X-ray robot (decision 53): see-through shell; callout anchors are reported after each frame. */
+  private xray = false;
+  onXray: ((pts: XrayPoint[] | null, view?: { w: number; h: number; right: number; bottom: number }) => void) | null = null;
   /** Called once when WebGL is lost or a frame throws; the view should fall back to 2D. */
   onFail: ((why: string) => void) | null = null;
   private failed = false;
@@ -208,7 +215,7 @@ export class StadiumEngine {
     this.controls.addEventListener('change', () => (this.dirty = true));
     this.controls.addEventListener('start', () => {
       this.flight = null;
-      if (this.preset !== 'robot') this.onPresetChange?.(null);
+      if (!follows(this.preset)) this.onPresetChange?.(null);
     });
 
     if (!this.mobile) this.setupPost();
@@ -443,7 +450,7 @@ export class StadiumEngine {
     this.venueHalf = half;
     this.shadowKey = '';
     this.dirty = true;
-    if (fieldChanged) this.setPreset(this.preset === 'robot' ? 'robot' : this.preset, true);
+    if (fieldChanged) this.setPreset(this.preset, true);
     this.precompile();
   }
 
@@ -582,6 +589,7 @@ export class StadiumEngine {
         }
       }
       this.robot = buildRobot(g);
+      this.robot.setXray(this.xray);
       this.ghost = buildRobot(g, { ghost: true });
       this.scene.add(this.robot.group, this.robot.marker, this.ghost.group);
       this.robotGeoKey = gk;
@@ -633,6 +641,15 @@ export class StadiumEngine {
         const pos = t.clone().addScaledVector(h, -2.1 * k).addScaledVector(side, 1.1 * k).addScaledVector(up, 1.15 * k);
         return [pos, t];
       }
+      case 'xray': {
+        // three-quarter view from the front right, close enough to read the parts
+        const h = new THREE.Vector3(Math.cos(this.pose.theta), Math.sin(this.pose.theta), 0);
+        const side = new THREE.Vector3(-h.y, h.x, 0);
+        const t = new THREE.Vector3(this.pose.x, this.pose.y, 0.2).addScaledVector(h, 0.12);
+        const k = aspect < 1 ? 1.7 : 1;
+        const pos = t.clone().addScaledVector(h, 1.55 * k).addScaledVector(side, -1.6 * k).addScaledVector(up, 1.25 * k);
+        return [pos, t];
+      }
       case 'top': {
         // long axis along the longer screen dimension
         const alongScreenUp = aspect < 1 ? (L >= W ? dirU : dirV) : L >= W ? dirV : dirU;
@@ -667,7 +684,7 @@ export class StadiumEngine {
   setPreset(p: CamPreset, instant = false): void {
     this.preset = p;
     const [pos, target] = this.presetPose(p);
-    this.followPrev = p === 'robot' ? new THREE.Vector3(this.pose.x, this.pose.y, 0) : null;
+    this.followPrev = follows(p) ? new THREE.Vector3(this.pose.x, this.pose.y, 0) : null;
     if (instant) {
       this.flight = null;
       this.camera.position.copy(pos);
@@ -698,7 +715,7 @@ export class StadiumEngine {
       if (k >= 1) this.flight = null;
       this.dirty = true;
     }
-    if (this.preset === 'robot' && this.followPrev) {
+    if (follows(this.preset) && this.followPrev) {
       const cur = new THREE.Vector3(this.pose.x, this.pose.y, 0);
       const d = cur.clone().sub(this.followPrev);
       if (d.lengthSq() > 0) {
@@ -743,6 +760,32 @@ export class StadiumEngine {
     if (this.composer && this.quality >= 3) this.composer.render();
     else this.renderer.render(this.scene, this.camera);
     this.lastRendered = true;
+    if (this.xray) this.reportXray();
+  }
+
+  setXray(on: boolean): void {
+    if (on === this.xray) return;
+    this.xray = on;
+    this.robot?.setXray(on);
+    if (on) this.setPreset('xray');
+    else {
+      if (this.preset === 'xray') this.setPreset('robot');
+      this.onXray?.(null);
+    }
+    this.dirty = true;
+  }
+
+  private reportXray(): void {
+    const r = this.robot;
+    if (!r || !this.onXray) return;
+    const w = this.host.clientWidth, h = this.host.clientHeight;
+    const v = new THREE.Vector3();
+    const pts = XRAY_PARTS.map((id) => {
+      v.copy(r.anchors[id]).applyMatrix4(r.group.matrixWorld).project(this.camera);
+      return { id, x: ((v.x + 1) / 2) * w, y: ((1 - v.y) / 2) * h, hidden: v.z > 1 || !r.group.visible };
+    });
+    const side = Math.max(0, Math.min(Math.round(w * 0.5), Math.round(this.sideInset)));
+    this.onXray(pts, { w, h, right: w - side, bottom: h * (1 - this.bottomInset) });
   }
 
   /** Current automatic quality level (0 … 3). */
