@@ -30,6 +30,10 @@ const BOOT_KEY = 'fm.map.3d.booting'; // same key as in three/Stadium3D (kept he
 
 const VIEW_KEY = 'fm.map.view';
 const ENG_KEY = 'fm.map.engineer';
+/** Wide screens: the floating side panel covers this much of the map's right edge [px] (CSS --side-w + margins). */
+export const SIDE_COVER = 392;
+const TAB_KEY = 'fm.map.sideTab';
+type SideTab = 'lines' | 'data' | 'events';
 
 export function MapScreen() {
   const canvasRef = useRef<HTMLCanvasElement>(null);
@@ -41,6 +45,22 @@ export function MapScreen() {
     grass: true, preview: true, plan: true, furniture: true, robot: true, truth: true, path: true, paint: true,
   });
   const [follow, setFollow] = useState(false);
+  const [tab, setTab] = useState<SideTab>(() => {
+    try {
+      const v = localStorage.getItem(TAB_KEY);
+      return v === 'data' || v === 'events' ? v : 'lines';
+    } catch {
+      return 'lines';
+    }
+  });
+  const pickTab = (k: SideTab) => {
+    setTab(k);
+    try {
+      localStorage.setItem(TAB_KEY, k);
+    } catch {
+      /* ignore */
+    }
+  };
   const [eng, setEng] = useState(() => {
     try {
       return localStorage.getItem(ENG_KEY) === '1';
@@ -58,7 +78,8 @@ export function MapScreen() {
     }
     // turning it on: fly in close to the robot and keep it in view, the numbers are worth seeing
     if (on) {
-      camRef.current = { ...camRef.current, cx: pose.x, cy: pose.y, scale: Math.max(camRef.current.scale, 320) };
+      const scale = Math.max(camRef.current.scale, 320);
+      camRef.current = { ...camRef.current, cx: pose.x + viewShift() / scale, cy: pose.y, scale };
       setFollow(true);
     }
   };
@@ -171,11 +192,15 @@ export function MapScreen() {
   const fit = useCallback(() => {
     const narrow = vpRef.current.w < 600;
     // phone: keep clear of the floating controls above and the sheet below
-    const pad = narrow ? { top: 132, bottom: 262, side: 56 } : { top: 60, bottom: 24, side: 64 };
-    if (field) camRef.current = fitCamera(field, fieldFrame, vpRef.current, pad);
-    else if (site) camRef.current = fitPoints(site.corners, vpRef.current, pad, 0);
+    const pad = narrow ? { top: 132, bottom: 262, side: 56 } : { top: 84, bottom: 40, side: 56 };
+    // wide: frame the part of the map the side panel leaves open, then shift the view under it
+    const cover = vpRef.current.w >= 900 ? Math.min(SIDE_COVER, vpRef.current.w / 2) : 0;
+    const vp = { ...vpRef.current, w: vpRef.current.w - cover };
+    if (field) camRef.current = fitCamera(field, fieldFrame, vp, pad);
+    else if (site) camRef.current = fitPoints(site.corners, vp, pad, 0);
     // before the scan, the whole grass of the simulated stadium is in view, not just the robot
-    else camRef.current = fitPoints([...scanBoundary, pose, ...(simSite ?? [])], vpRef.current, pad, 24);
+    else camRef.current = fitPoints([...scanBoundary, pose, ...(simSite ?? [])], vp, pad, 24);
+    camRef.current = { ...camRef.current, cx: camRef.current.cx + cover / 2 / camRef.current.scale };
   }, [field, fieldFrame, site, scanBoundary, pose.x, pose.y, simSite]);
   /** What the camera was last fitted to: the field, the scanned site, or the area being scanned. */
   const fitKey = field ?? site ?? null;
@@ -214,7 +239,7 @@ export function MapScreen() {
       fit();
       fitted.current = fitKey;
     }
-    if (follow) camRef.current = { ...camRef.current, cx: pose.x, cy: pose.y };
+    if (follow) camRef.current = { ...camRef.current, cx: pose.x + viewShift() / camRef.current.scale, cy: pose.y };
     draw();
   }, [draw, fit, fitKey, follow, scanning, pose.x, pose.y]);
 
@@ -279,13 +304,18 @@ export function MapScreen() {
     };
   }, [draw, view]);
 
+  /** How far the open part of the map's centre sits from the canvas centre (wide: the side panel) [px]. */
+  function viewShift(): number {
+    return vpRef.current.w >= 900 ? Math.min(SIDE_COVER, vpRef.current.w / 2) / 2 : 0;
+  }
   const zoom = (f: number) => {
     const { w, h } = vpRef.current;
     camRef.current = zoomAt(camRef.current, w, h, w / 2, h / 2, f);
     draw();
   };
   const center = () => {
-    camRef.current = { ...camRef.current, cx: pose.x, cy: pose.y, scale: Math.max(camRef.current.scale, eng ? 320 : 140) };
+    const scale = Math.max(camRef.current.scale, eng ? 320 : 140);
+    camRef.current = { ...camRef.current, cx: pose.x + viewShift() / scale, cy: pose.y, scale };
     draw();
   };
 
@@ -306,8 +336,8 @@ export function MapScreen() {
   return (
     <div className={`map-page ${wide ? 'wide' : 'phone'}`} data-testid="screen-map">
     <div className="map-main">
-    {wide && <StageBar />}
     <div className="map-wrap">
+      {wide && <StageBar />}
       {view === '2d' ? (
         <canvas ref={canvasRef} className="map-canvas" aria-label={t('map.title')} data-testid="map-canvas" />
       ) : (
@@ -383,14 +413,28 @@ export function MapScreen() {
       )}
 
     </div>
-    {wide && <TelemetryStrip />}
     </div>
     {wide ? (
-      <aside className="map-side">
+      <aside className="map-side" aria-label={t('map.side')}>
         <RobotCard />
-        <LinesList field={field} selected={sel} onSelect={setSel} />
-        <Inspector />
-        <EventsPanel />
+        <div className="seg side-tabs" role="tablist" aria-label={t('map.side')}>
+          <SegPill sel={tab} />
+          {(['lines', 'data', 'events'] as const).map((k) => (
+            <button key={k} type="button" role="tab" aria-selected={tab === k} onClick={() => pickTab(k)} data-testid={`side-tab-${k}`}>
+              {t(`map.side.${k}`)}
+            </button>
+          ))}
+        </div>
+        <div className="side-body" role="tabpanel">
+          {tab === 'lines' && <LinesList field={field} selected={sel} onSelect={setSel} />}
+          {tab === 'data' && (
+            <>
+              <TelemetryStrip />
+              <Inspector />
+            </>
+          )}
+          {tab === 'events' && <EventsPanel />}
+        </div>
       </aside>
     ) : (
       <BottomSheet head={<SheetHead />} peek={<MainAction />}>

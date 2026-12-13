@@ -1283,3 +1283,52 @@ main.screen:focus-visible { outline: 2px solid var(--accent); outline-offset: -2
   .eng-panel { top: calc(var(--safe-t, 0px) + 122px); bottom: auto; inset-inline-start: 10px; width: min(292px, calc(100vw - 80px)); max-height: 46vh; }
 }
 @media (prefers-reduced-motion: reduce) { .eng-head .chev { transition: none; } }
+
+/* ---------- wide map (decision 51): the map fills the screen, the details float over it in glass ---------- */
+@media (min-width: 960px) {
+  .map-page.wide { position: relative; display: block; padding: 0; gap: 0; height: 100%; min-height: 0; }
+  .map-page.wide .map-main { position: absolute; inset: 0; display: block; }
+  .map-page.wide .map-wrap { position: absolute; inset: 0; height: auto; border: 0; border-radius: 0; }
+  .map-page.wide .map-side {
+    --side-w: 360px;
+    position: absolute; z-index: 7; top: 16px; bottom: 16px; inset-inline-start: 16px; width: var(--side-w);
+    display: flex; flex-direction: column; gap: 10px; padding: 12px; overflow: hidden;
+    border-radius: 24px; background: var(--glass-bg); -webkit-backdrop-filter: var(--glass-blur); backdrop-filter: var(--glass-blur);
+    box-shadow: 0 24px 60px -24px rgb(0 0 0 / 0.45), 0 2px 8px -2px rgb(0 0 0 / 0.12), var(--glass-edge);
+    border: 1px solid rgb(255 255 255 / 0.35);
+  }
+  :root[data-theme='dark'] .map-page.wide .map-side { border-color: rgb(255 255 255 / 0.07); }
+  .map-page.wide .map-side .panel { background: var(--glass-fill); border: 0; box-shadow: none; border-radius: 16px; }
+  .map-page.wide .map-side > .panel:first-child { flex-shrink: 0; }
+  .map-page.wide .side-tabs { display: flex; width: 100%; flex-shrink: 0; border-radius: 12px; background: var(--glass-fill); box-shadow: none; }
+  .map-page.wide .side-tabs button { flex: 1; height: 32px; border-radius: 9px; }
+  .map-page.wide .side-body { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; display: flex; flex-direction: column; gap: 10px; margin: 0 -4px; padding: 0 4px 4px; scrollbar-width: thin; }
+  .map-page.wide .side-body .tel-strip { padding: 12px; }
+
+  /* steps: a glass pill across the top of the open map */
+  .map-page.wide .stage-bar {
+    position: absolute; z-index: 6; top: 16px; inset-inline-start: calc(var(--side-cover, 392px)); inset-inline-end: 76px;
+    max-width: 760px; margin-inline: auto; padding: 8px 14px; border-radius: 18px; border: 0;
+    background: var(--glass-bg); -webkit-backdrop-filter: var(--glass-blur); backdrop-filter: var(--glass-blur);
+    box-shadow: 0 12px 30px -14px rgb(0 0 0 / 0.4), var(--glass-edge);
+  }
+  .map-page.wide .map-top { top: 76px; inset-inline-start: var(--side-cover, 392px); max-width: calc(100% - var(--side-cover, 392px) - 80px); flex-wrap: wrap; }
+  .map-page.wide .map-tools { top: 16px; inset-inline-end: 16px; }
+  .map-page.wide .map-tools .group,
+  .map-page.wide .map-top .seg,
+  .map-page.wide .map-top .layers-menu > button {
+    background: var(--glass-bg); -webkit-backdrop-filter: var(--glass-blur); backdrop-filter: var(--glass-blur);
+    box-shadow: 0 10px 24px -12px rgb(0 0 0 / 0.4), var(--glass-edge);
+  }
+  .map-page.wide .eng-panel { bottom: 16px; inset-inline-start: auto; inset-inline-end: 72px; max-height: calc(100% - 32px); }
+  .map-page.wide .demo-cap { inset-inline-start: var(--side-cover, 392px); inset-inline-end: 16px; bottom: 20px; }
+  .map-page.wide .map-wrap:has(.eng-panel) .demo-cap { inset-inline-end: 380px; }
+  .map-page.wide .map-side, .map-page.wide .stage-bar { --glass-bg: rgb(255 255 255 / 0.84); }
+  :root[data-theme='dark'] .map-page.wide .map-side, :root[data-theme='dark'] .map-page.wide .stage-bar { --glass-bg: rgb(20 26 38 / 0.86); }
+  .map-page.wide .map-loading { inset-inline-start: var(--side-cover, 392px); }
+  .map-page.wide .q-badge { inset-inline-start: var(--side-cover, 392px); bottom: 16px; }
+  .map-page.wide .map-side { bottom: auto; max-height: calc(100% - 32px); }
+  .map-page.wide .side-body { flex: 0 1 auto; }
+  .map-page.wide .map-top .seg, .map-page.wide .map-top .layers-menu > button, .map-page.wide .map-tools .group { --glass-bg: rgb(255 255 255 / 0.86); }
+  :root[data-theme='dark'] .map-page.wide .map-top .seg, :root[data-theme='dark'] .map-page.wide .map-top .layers-menu > button, :root[data-theme='dark'] .map-page.wide .map-tools .group { --glass-bg: rgb(20 26 38 / 0.86); }
+}

@@ -81,10 +81,13 @@ test('map side panels: robot card, status tabs, telemetry and events (offline)',
   await page.reload();
   if (isMobile) await page.getByTestId('sheet-handle').click();
   await expect(page.getByText('רובוט הסימון')).toBeVisible();
+  // on a wide screen the side panel shows one tab at a time: lines, data, events (decision 51)
+  if (!isMobile) await page.getByTestId('side-tab-data').click();
   await expect(page.getByRole('tab', { name: 'מצב' })).toHaveAttribute('aria-selected', 'true');
   await page.getByRole('tab', { name: 'תקלות' }).click();
   await expect(page.getByText('אין תקלות פעילות')).toBeVisible();
   await expect(page.getByText('הגרף יתמלא כשהסימולציה או הרובוט ישלחו נתונים')).toBeVisible();
+  if (!isMobile) await page.getByTestId('side-tab-events').click();
   await expect(page.getByText('אין אירועים עדיין')).toBeVisible();
 });
 
@@ -92,4 +95,15 @@ test('top bar shows battery percent and paint left in the tank', async ({ page }
   await expect(page.getByTestId('gauge-battery')).toContainText('100%');
   await expect(page.getByTestId('gauge-tank')).toContainText('10.0/10 L');
   await expect(page.getByTestId('gauge-tank')).toContainText('100%');
+});
+
+test('wide screens: the side panel tab is remembered after a reload', async ({ page, isMobile }) => {
+  test.skip(isMobile, 'phones use the bottom sheet');
+  await page.reload(); // past the first-run tips
+  await page.getByTestId('side-tab-events').click();
+  await expect(page.getByTestId('side-tab-events')).toHaveAttribute('aria-selected', 'true');
+  await page.reload();
+  await expect(page.getByTestId('side-tab-events')).toHaveAttribute('aria-selected', 'true');
+  await page.getByTestId('side-tab-lines').click();
+  await expect(page.getByTestId('side-tab-lines')).toHaveAttribute('aria-selected', 'true');
 });

@@ -79,14 +79,22 @@ export default function Stadium3D({ field, frame, pose, truth = null, look, laye
     engineRef.current = engine;
     // on phones the collapsed bottom sheet covers the bottom of the map
     const card = host.closest('.map-page')?.querySelector('.sheet-peek') ?? null;
+    // on wide screens the floating details panel covers the map's right edge
+    const side = host.closest('.map-page')?.querySelector<HTMLElement>('.map-side') ?? null;
     const inset = () => {
       const h = host.clientHeight;
       const c = card ? card.getBoundingClientRect().height + 28 : 0;
       engine.setBottomInset(h > 0 ? Math.min(0.45, c / h) : 0);
+      if (side) {
+        const hb = host.getBoundingClientRect();
+        engine.setSideInset(Math.max(0, hb.right - side.getBoundingClientRect().left));
+      }
     };
     inset();
-    const ro = card ? new ResizeObserver(inset) : null;
+    const ro = card || side ? new ResizeObserver(inset) : null;
     if (card) ro!.observe(card);
+    if (side) ro!.observe(side);
+    ro?.observe(host);
     return () => {
       store.del(BOOT_KEY); // leaving the view on purpose is not a crash
       ro?.disconnect();

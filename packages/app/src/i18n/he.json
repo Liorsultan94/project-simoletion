@@ -642,7 +642,7 @@
   "eng.wheelL": "גלגל שמאל",
   "eng.wheelR": "גלגל ימין",
   "eng.torque": "מנוע בגבול המומנט — התאוצה נחתכה",
-  "eng.accRej": "התקבלו / נדחו",
+  "eng.accRej": "מדידות",
   "eng.fix": "מצב",
   "eng.sats": "לוויינים",
   "eng.legend": "מקרא",
@@ -652,5 +652,9 @@
   "eng.lg.err": "שגיאת סטייה",
   "eng.lg.cmd": "מסלול מתוכנן (פקודה)",
   "eng.lg.meas": "מסלול נמדד",
-  "map.layer.engineer": "מבט מהנדס"
+  "map.layer.engineer": "מבט מהנדס",
+  "map.side": "פרטי המשימה",
+  "map.side.lines": "קווים",
+  "map.side.data": "נתונים",
+  "map.side.events": "אירועים"
 }

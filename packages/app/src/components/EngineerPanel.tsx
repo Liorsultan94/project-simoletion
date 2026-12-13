@@ -120,7 +120,7 @@ export function EngineerPanel() {
               {row('σᵧ', fmtLen(e.sigmaY))}
               {row('σθ', `${deg(e.sigmaTheta).toFixed(2)}°`)}
               {row('d²', `${e.d2.toFixed(2)} / ${config.ekf.mahalanobisGate}`, e.d2 > config.ekf.mahalanobisGate ? 'bad' : '')}
-              {row(t('eng.accRej'), `${e.accepted} / ${e.rejected}`)}
+              {row(t('eng.accRej'), `${e.accepted} ✓ ${e.rejected} ✗`)}
             </>
           ) : (
             <p className="eng-idle">—</p>

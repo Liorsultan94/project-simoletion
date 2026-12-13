@@ -100,6 +100,8 @@ export class StadiumEngine {
   private frame: FieldFrame = { A: { x: 0, y: 0 }, alpha: 0 };
   private fieldKey = '';
   private pose: Pose = { x: 0, y: 0, theta: 0 };
+  /** The first real pose has arrived (until then the camera aims at the default pose). */
+  private posed = false;
   private followPrev: THREE.Vector3 | null = null;
   private flight: Flight | null = null;
   private preset: CamPreset = 'broadcast';
@@ -114,6 +116,10 @@ export class StadiumEngine {
   private shadowKey = '';
   /** Fraction of the viewport height covered by UI at the bottom (the mission card). */
   bottomInset = 0;
+  /** Pixels of the canvas's right edge under a floating panel (wide screens). */
+  sideInset = 0;
+  /** Aspect of the part of the canvas that is not covered (presets frame for this). */
+  private visAspect = 1;
   onPresetChange: ((p: CamPreset | null) => void) | null = null;
   /** Called once when WebGL is lost or a frame throws; the view should fall back to 2D. */
   onFail: ((why: string) => void) | null = null;
@@ -275,7 +281,6 @@ export class StadiumEngine {
     if (w === 0 || h === 0) return;
     this.renderer.setSize(w, h, false);
     this.composer?.setSize(w, h);
-    this.camera.aspect = w / h;
     this.applyViewOffset();
     this.dirty = true;
   }
@@ -284,16 +289,28 @@ export class StadiumEngine {
   private applyViewOffset(): void {
     const w = this.host.clientWidth;
     const h = this.host.clientHeight;
+    if (w === 0 || h === 0) return;
     const shift = Math.round(h * this.bottomInset * 0.5);
+    // a panel over the right edge: centre the subject in the open part to its left
+    const side = Math.max(0, Math.min(Math.round(w * 0.5), Math.round(this.sideInset)));
+    this.visAspect = (w - side) / h;
     // the full frustum is taller than the visible window: widen it so the window keeps BASE_FOV
     this.camera.fov = THREE.MathUtils.radToDeg(2 * Math.atan(Math.tan(THREE.MathUtils.degToRad(BASE_FOV / 2)) * (h + shift) / h));
-    if (shift > 0) this.camera.setViewOffset(w, h + shift, 0, shift, w, h);
+    this.camera.aspect = (w + side) / (h + shift);
+    if (shift > 0 || side > 0) this.camera.setViewOffset(w + side, h + shift, side, shift, w, h);
     else this.camera.clearViewOffset();
     this.camera.updateProjectionMatrix();
   }
 
   setBottomInset(f: number): void {
     this.bottomInset = f;
+    this.applyViewOffset();
+    this.dirty = true;
+  }
+
+  setSideInset(px: number): void {
+    if (Math.abs(px - this.sideInset) < 1) return;
+    this.sideInset = px;
     this.applyViewOffset();
     this.dirty = true;
   }
@@ -484,7 +501,11 @@ export class StadiumEngine {
     this.dirty = true;
   }
 
+  /** Puts back what a warm-up that has not finished yet hid (a newer warm-up must see the real visibility). */
+  private revealRestore: (() => void) | null = null;
+
   private async revealInSteps(live: () => boolean, pause: () => Promise<void>): Promise<void> {
+    this.revealRestore?.();
     const r = this.renderer;
     const items: { o: THREE.Object3D; was: boolean; key: string }[] = [];
     this.scene.traverse((o) => {
@@ -494,6 +515,11 @@ export class StadiumEngine {
       items.push({ o, was: o.visible, key });
     });
     if (items.length === 0) return;
+    const restore = () => {
+      for (const it of items) it.o.visible = it.was;
+      if (this.revealRestore === restore) this.revealRestore = null;
+    };
+    this.revealRestore = restore;
     for (const it of items) it.o.visible = false;
     const seen = new Set<string>();
     const deadline = performance.now() + 20_000;
@@ -515,7 +541,7 @@ export class StadiumEngine {
         if (performance.now() - t > 8) await pause();
       }
     } finally {
-      for (const it of items) it.o.visible = it.was;
+      if (this.revealRestore === restore) restore();
     }
   }
 
@@ -563,6 +589,14 @@ export class StadiumEngine {
     const robot = this.robot!;
     const ghost = this.ghost!;
     this.pose = pose;
+    if (!this.posed && (pose.x !== 0 || pose.y !== 0)) {
+      this.posed = true;
+      // the camera was aimed before the first telemetry: aim it at the robot, unless the person has moved it
+      if (!this.field && this.preset) {
+        if (this.flight) [this.flight.p1, this.flight.t1] = this.presetPose(this.preset);
+        else this.setPreset(this.preset, true);
+      }
+    }
     robot.group.visible = show;
     robot.marker.visible = show;
     robot.group.position.set(pose.x, pose.y, 0);
@@ -582,7 +616,7 @@ export class StadiumEngine {
   private presetPose(p: CamPreset): [THREE.Vector3, THREE.Vector3] {
     const L = this.field?.length ?? 12;
     const W = this.field?.width ?? 12;
-    const aspect = this.camera.aspect;
+    const aspect = this.visAspect;
     const vf = THREE.MathUtils.degToRad(BASE_FOV) / 2;
     const hf = Math.atan(Math.tan(vf) * aspect);
     const C = this.field ? this.toWorld(L / 2, W / 2) : new THREE.Vector3(this.pose.x, this.pose.y, 0);

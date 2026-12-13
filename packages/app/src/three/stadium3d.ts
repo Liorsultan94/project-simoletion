@@ -94,7 +94,13 @@ export function buildStadium3D(site: ReadonlyArray<Vec2>, maxTexPx: number, anis
   // the floor: track, apron, concourse and car park (just above the soil, below the grass)
   const floor = new THREE.PlaneGeometry(U, V);
   floor.translate(u0 + U / 2, v0 + V / 2, -0.04);
-  add(floor, mat);
+  // 1 cm above the soil is below the depth buffer's resolution from a far camera (near 0.1 m): the offset
+  // keeps the floor over the soil there, and stays weaker than the grass plane's own offset
+  const floorMat = mat.clone();
+  floorMat.polygonOffset = true;
+  floorMat.polygonOffsetFactor = -0.25;
+  floorMat.polygonOffsetUnits = -1;
+  add(floor, floorMat);
 
   // the bowl: a low front wall, the seats sloping up, and the back wall down to the concourse
   const rise = 0.5;
@@ -123,6 +129,7 @@ export function buildStadium3D(site: ReadonlyArray<Vec2>, maxTexPx: number, anis
       disp.forEach((x) => x.dispose());
       texture.dispose();
       mat.dispose();
+      floorMat.dispose();
       plain.dispose();
       dark.dispose();
     },
