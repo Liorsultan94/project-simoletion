@@ -121,6 +121,8 @@ export class Simulator {
   private gnss: { fix: GnssFix; x: number; y: number; numSV: number } = { fix: 0, x: 0, y: 0, numSV: 0 };
   private voltMeas: number;
   private torqueWarnT = -Infinity;
+  /** A wheel hit its torque limit since the last telemetry message. */
+  private torqueSinceTlm = false;
   // paint (robot side)
   private sprayArmed = false;
   private flushUntil = -Infinity;
@@ -547,6 +549,7 @@ export class Simulator {
       limited ||= r.limited;
       this.wheelAngle[s] += (r.v / c.robot.wheelRadius) * dt;
     }
+    if (limited) this.torqueSinceTlm = true;
     if (limited && this.t - this.torqueWarnT > 2) {
       this.torqueWarnT = this.t;
       this.emit('warn', 'warn.torque_limit', 'Motor at torque limit, acceleration clipped');
@@ -878,8 +881,21 @@ export class Simulator {
         flowLmin: this.paint.valveCmd ? nozzleFlow(c, this.pressureMeas) * 60_000 : 0,
       },
       battery: { volt: this.voltMeas, soc: this.soc, powerW: this.powerW },
+      ctrl: this.ctrlTelemetry(),
       truth: { ...this.truth },
     };
+  }
+
+  private ctrlTelemetry(): NonNullable<Telemetry['ctrl']> {
+    const tr = this.state === 'MARKING' ? this.exec?.track : null;
+    const out: NonNullable<Telemetry['ctrl']> = {
+      cmd: { v: this.shaped.v, omega: this.shaped.omega, vL: this.wheelCmd.L, vR: this.wheelCmd.R },
+      torqueLimited: this.torqueSinceTlm,
+      track: tr ? { ref: { u: tr.ref.x, v: tr.ref.y, theta: tr.ref.theta }, ex: tr.ex, ey: tr.ey, eth: tr.eth, vr: tr.vr } : undefined,
+      rtk: this.gnss.fix ? { x: this.gnss.x, y: this.gnss.y } : undefined,
+    };
+    this.torqueSinceTlm = false;
+    return out;
   }
 
   /** Results of the run so far (spec ch. 17), from the truth: simulation only. */

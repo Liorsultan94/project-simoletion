@@ -20,12 +20,16 @@ import { zoomAt, type Camera } from '../canvas/camera';
 import { paintLayer } from '../canvas/paintLayer';
 import { fitCamera, fitPoints, renderScene, simGround, type Layers, type Viewport } from '../canvas/scene2d';
 import { drawOverlay } from '../canvas/overlay';
+import type { EngView } from '../canvas/engineer2d';
+import { EngineerPanel } from '../components/EngineerPanel';
+import { fieldToWorld } from '@fm/core';
 
 const Stadium3D = lazy(() => import('../three/Stadium3D'));
 const BOOT_KEY = 'fm.map.3d.booting'; // same key as in three/Stadium3D (kept here so the 3D chunk stays lazy)
 
 
 const VIEW_KEY = 'fm.map.view';
+const ENG_KEY = 'fm.map.engineer';
 
 export function MapScreen() {
   const canvasRef = useRef<HTMLCanvasElement>(null);
@@ -37,6 +41,27 @@ export function MapScreen() {
     grass: true, preview: true, plan: true, furniture: true, robot: true, truth: true, path: true, paint: true,
   });
   const [follow, setFollow] = useState(false);
+  const [eng, setEng] = useState(() => {
+    try {
+      return localStorage.getItem(ENG_KEY) === '1';
+    } catch {
+      return false;
+    }
+  });
+  const toggleEng = () => {
+    const on = !eng;
+    setEng(on);
+    try {
+      localStorage.setItem(ENG_KEY, on ? '1' : '0');
+    } catch {
+      /* ignore */
+    }
+    // turning it on: fly in close to the robot and keep it in view, the numbers are worth seeing
+    if (on) {
+      camRef.current = { ...camRef.current, cx: pose.x, cy: pose.y, scale: Math.max(camRef.current.scale, 320) };
+      setFollow(true);
+    }
+  };
   const [crashed3d] = useState(() => {
     try {
       const was = localStorage.getItem(BOOT_KEY) !== null;
@@ -104,6 +129,21 @@ export function MapScreen() {
   };
 
   const simSite = useMemo(() => (isSim ? simGround(config) : null), [isSim, config]);
+  const engView: EngView | null = useMemo(() => {
+    if (!eng || !tel) return null;
+    const tr = tel.ctrl?.track;
+    const refW = tr ? fieldToWorld(fieldFrame, { x: tr.ref.u, y: tr.ref.v }) : null;
+    return {
+      pose: { x: tel.pose.x, y: tel.pose.y, theta: tel.pose.theta },
+      sigma: { x: tel.ekf?.sigmaX ?? 0, y: tel.ekf?.sigmaY ?? 0, theta: tel.ekf?.sigmaTheta ?? 0 },
+      rtk: tel.ctrl?.rtk ?? null,
+      hAcc: tel.gnss.fix ? tel.gnss.hAcc : undefined,
+      track: tr && refW ? { ref: { x: refW.x, y: refW.y, theta: tr.ref.theta + fieldFrame.alpha }, ex: tr.ex, ey: tr.ey, eth: tr.eth } : null,
+      cmd: { v: tel.ctrl?.cmd.v ?? 0, omega: tel.ctrl?.cmd.omega ?? 0 },
+      vel: { v: tel.vel.v, omega: tel.vel.omega },
+      sensors: tel.state === 'SCANNING' ? { ahead: config.scan.aheadM, side: config.scan.sideM } : null,
+    };
+  }, [eng, tel, fieldFrame, config]);
   const draw = useCallback(() => {
     cancelAnimationFrame(frame.current);
     frame.current = requestAnimationFrame(() => {
@@ -111,7 +151,7 @@ export function MapScreen() {
       const ctx = c?.getContext('2d');
       if (!c || !ctx || vpRef.current.w === 0) return;
       renderScene(ctx, camRef.current, vpRef.current, {
-        field, frame: fieldFrame, robot: pose, truth: tel?.truth ?? null, trail: scanning ? null : trail, paint: paintLayer, plan, planIndex, sigma: tel?.ekf ? Math.max(tel.ekf.sigmaX, tel.ekf.sigmaY) : undefined, look, layers, highlight,
+        field, frame: fieldFrame, robot: pose, truth: tel?.truth ?? null, trail: scanning ? null : trail, paint: paintLayer, plan, planIndex, sigma: tel?.ekf ? Math.max(tel.ekf.sigmaX, tel.ekf.sigmaY) : undefined, look, layers: eng ? { ...layers, engineer: true } : layers, highlight,
         scan: {
           boundary: scanBoundary, site, active: scanning,
           // the right-hand grass detector, body (0, -sideM)
@@ -122,10 +162,11 @@ export function MapScreen() {
         tracks: { pts: tracks, now: tel?.t ?? 0, fadeS: TRACK_FADE_S, halfTrack: config.robot.trackWidth / 2 },
         spraying: !!tel?.paint.valveOpen && (tel?.paint.flowLmin ?? 0) > 0,
         t: tel?.t ?? 0,
+        eng: engView,
       });
       drawOverlay(ctx, camRef.current, vpRef.current);
     });
-  }, [field, fieldFrame, layers, highlight, trail, tracks, plan, planIndex, site, scanBoundary, scanning, tel?.ekf?.sigmaX, paintVersion, pose.x, pose.y, pose.theta, tel?.truth, look.state, look.tank, config]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [field, fieldFrame, layers, highlight, trail, tracks, plan, planIndex, site, scanBoundary, scanning, tel?.ekf?.sigmaX, paintVersion, pose.x, pose.y, pose.theta, tel?.truth, look.state, look.tank, config, engView]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const fit = useCallback(() => {
     const narrow = vpRef.current.w < 600;
@@ -244,7 +285,7 @@ export function MapScreen() {
     draw();
   };
   const center = () => {
-    camRef.current = { ...camRef.current, cx: pose.x, cy: pose.y, scale: Math.max(camRef.current.scale, 140) };
+    camRef.current = { ...camRef.current, cx: pose.x, cy: pose.y, scale: Math.max(camRef.current.scale, eng ? 320 : 140) };
     draw();
   };
 
@@ -304,6 +345,7 @@ export function MapScreen() {
         <DemoButton />
       </div>
       <DemoCaption />
+      {eng && view === '2d' && <EngineerPanel />}
 
       {view === '2d' && (
         <div className="map-tools">
@@ -331,6 +373,9 @@ export function MapScreen() {
             </button>
             <button type="button" aria-label={t('map.center')} title={t('map.center')} onClick={center}>
               <Icon name="target" />
+            </button>
+            <button type="button" className={eng ? 'on' : ''} aria-pressed={eng} aria-label={t('map.engineer')} title={t('map.engineer')} onClick={toggleEng} data-testid="eng-btn">
+              <Icon name="scope" />
             </button>
             {wide && followBtn}
           </div>

@@ -68,6 +68,11 @@ export class MissionExecutor {
   index = 0;
   sub: MissionSub = 'NEXT_ITEM';
   crossTrack = 0;
+  /**
+   * The tracking law's last look at the path (field frame), for the engineer view: the reference
+   * point, the errors in the robot frame and the reference speed. Null while turning or stopped.
+   */
+  track: { ref: { x: number; y: number; theta: number }; ex: number; ey: number; eth: number; vr: number } | null = null;
   paintedLen = 0;
   done = false;
   private phase: Phase | null = null;
@@ -121,6 +126,7 @@ export class MissionExecutor {
   step(x: Sense, dt: number): Act {
     const c = this.cfg();
     const stop: Act = { v: 0, omega: 0, valve: false };
+    this.track = null;
     if (this.done) return stop;
     if (!this.phase) {
       const it = this.item;
@@ -182,6 +188,7 @@ export class MissionExecutor {
     const vr = Math.max(0, Math.min(vTop, 0.06 + Math.sqrt(2 * lim.aMax * Math.max(0, ph.s - s0)), Math.sqrt(2 * lim.aMax * Math.max(0, left))));
     const k = kanayama(x.pose, ref, Math.max(vr, left > 0.004 ? 0.03 : 0), c.control);
     this.crossTrack = ph.kind === 'paint' ? k.ey : 0;
+    this.track = { ref: { x: ref.p.x, y: ref.p.y, theta: ref.theta }, ex: k.ex, ey: k.ey, eth: k.eth, vr };
     const omega = Math.max(-lim.omegaMax, Math.min(lim.omegaMax, k.omega));
 
     const arrived = left < 0.004 || (left < 0.03 && k.ex < 0);

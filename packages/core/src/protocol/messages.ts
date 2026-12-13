@@ -80,6 +80,20 @@ export interface Telemetry {
   scan?: { phase: string; distance: number; corners: number; points: number };
   /** Field frame in use (A in world, α of AB); set = from a surveyed A/B. */
   frame?: { A: { x: number; y: number }; alpha: number; set: boolean };
+  /**
+   * Controller internals for the engineer view (spec ch. 5, 11): what the controller asked for and
+   * the RTK fix it fused. All robot-side values, never the truth.
+   */
+  ctrl?: {
+    /** Commanded twist after shaping and the wheel speeds sent to the drivers [m/s, rad/s]. */
+    cmd: { v: number; omega: number; vL: number; vR: number };
+    /** A drive at its torque limit clipped the last step. */
+    torqueLimited: boolean;
+    /** Kanayama tracking (ch. 11.2): reference point (field u, v, θ), errors in the robot frame, v_r. */
+    track?: { ref: { u: number; v: number; theta: number }; ex: number; ey: number; eth: number; vr: number };
+    /** Last RTK antenna fix in the world frame [m]. */
+    rtk?: { x: number; y: number };
+  };
   /** SIMULATION ONLY. */
   truth?: { x: number; y: number; theta: number };
 }

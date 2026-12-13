@@ -4,6 +4,7 @@ import { getTextures, worldPattern } from './textures';
 import { drawStadium, stadiumGeom } from './stadium2d';
 import { drawRobot, type RobotLook } from './robot2d';
 import type { PaintLayer } from './paintLayer';
+import { drawEngineer, type EngView } from './engineer2d';
 
 export interface Viewport {
   w: number;
@@ -22,6 +23,8 @@ export interface Layers {
   path?: boolean;
   /** Paint actually sprayed (simulation raster). */
   paint?: boolean;
+  /** Engineer view: estimator and controller internals (decision 50). */
+  engineer?: boolean;
 }
 
 export interface Scene {
@@ -60,6 +63,8 @@ export interface Scene {
    * ground is bare soil, so the edge the scan looks for can be seen.
    */
   ground?: ReadonlyArray<Vec2> | null;
+  /** Engineer view data (drawn when layers.engineer). */
+  eng?: EngView | null;
 }
 
 /** Direction and length of a shadow cast by 1 m of height (sun in the south-west, ~50° up). */
@@ -626,6 +631,7 @@ export function renderScene(ctx: CanvasRenderingContext2D, cam: Camera, vp: View
     ctx.restore();
   }
   if (scene.layers.robot && scene.robot) drawRobot(ctx, cam, vp, scene.robot, scene.look);
+  if (scene.layers.engineer && scene.eng) drawEngineer(ctx, cam, vp, scene.eng);
 }
 
 /**

@@ -160,6 +160,22 @@ const paths: Record<string, ReactNode> = {
       <circle cx="12" cy="12" r="2.5" />
     </>
   ),
+  /** Engineer view: a dial with a sigma ellipse. */
+  scope: (
+    <>
+      <ellipse cx="12" cy="12" rx="8.5" ry="5.5" />
+      <path d="M12 3v3M12 18v3M3 12h2M19 12h2" />
+      <circle cx="12" cy="12" r="1.6" />
+    </>
+  ),
+  /** Block diagram: two boxes and a feedback loop. */
+  loop: (
+    <>
+      <rect x="3" y="8" width="6" height="6" rx="1.2" />
+      <rect x="15" y="8" width="6" height="6" rx="1.2" />
+      <path d="M9 11h6M18 14v4H6v-4" />
+    </>
+  ),
   goal: (
     <>
       <path d="M4 19V7h16v12" />

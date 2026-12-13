@@ -121,6 +121,39 @@ describe('controller (spec ch. 11.2)', () => {
     expect(worstAfter).toBeLessThan(0.01);
     expect(overshoot).toBeLessThan(0.02);
   });
+
+  it('reports its internals for the engineer view: tracking errors, command and RTK fix', () => {
+    const c = cfg();
+    const sim = new Simulator({ config: c, start: { x: -0.6, y: 0.1, theta: 0 }, frame: FRAME, localization: 'truth' });
+    sim.runFor(6.5);
+    sim.field = {
+      id: 't', name: 'test', template: 'custom', params: {}, length: 20, width: 1, lineWidth: 0.08,
+      primitives: [{ kind: 'line', id: 'l', p0: { x: 0, y: 0 }, p1: { x: 20, y: 0 } }],
+    } as never;
+    sim.handle({ type: 'mission.plan' });
+    sim.handle({ type: 'mission.start' });
+    let seen = false;
+    for (let i = 0; i < 3000 && !seen; i++) {
+      sim.runFor(0.01);
+      const T = sim.telemetry();
+      if (T.subState !== 'PAINT_LINE' || !T.ctrl?.track) continue;
+      seen = true;
+      const tr = T.ctrl.track;
+      // the reference lies on the line (v = 0); e_y is the cross-track error the mission reports
+      expect(Math.abs(tr.ref.v)).toBeLessThan(1e-9);
+      expect(tr.ey).toBe(T.mission!.crossTrack);
+      expect(Math.abs(tr.ey)).toBeLessThan(0.2);
+      // wheel commands are the inverse kinematics of the commanded twist
+      const b2 = c.robot.trackWidth / 2;
+      expect(T.ctrl.cmd.vR - T.ctrl.cmd.vL).toBeCloseTo(2 * b2 * T.ctrl.cmd.omega, 6);
+      expect(T.ctrl.rtk).toBeDefined();
+    }
+    expect(seen).toBe(true);
+    // outside a mission there is nothing to track
+    const idle = new Simulator({ config: c, start: { x: 0, y: 0, theta: 0 }, frame: FRAME });
+    idle.runFor(1);
+    expect(idle.telemetry().ctrl?.track).toBeUndefined();
+  });
 });
 
 describe('M5 acceptance (spec ch. 19): full futsal on the true pose', () => {
