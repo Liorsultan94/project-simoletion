@@ -80,7 +80,15 @@ export const configSchema = z.object({
     minSpraySpeedFraction: pos.max(1),
   }),
   planner: z.object({ turnPenaltyS: nonneg, twoOptMaxIter: z.number().int().nonnegative(), mergeTolM: pos, minArcR: pos }),
-  safety: z.object({ geofenceMarginM: nonneg, watchdogS: pos, rtkLossS: pos, hAccMaxM: pos, abLengthTolM: pos }),
+  safety: z.object({
+    geofenceMarginM: nonneg, watchdogS: pos, rtkLossS: pos, hAccMaxM: pos, abLengthTolM: pos,
+    /** Return to where the job started when paint or battery will not last the next line (decision 55). */
+    autoHome: z.boolean(),
+    /** Paint to keep in the tank after the next line [L]. */
+    homeReserveL: nonneg,
+    /** Battery voltage below which the robot goes back before the next line [V] (~30 %). */
+    homeVolt: pos,
+  }),
   sim: z.object({
     physicsHz: pos,
     telemetryHz: pos,

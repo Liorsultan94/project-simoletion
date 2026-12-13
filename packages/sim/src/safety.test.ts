@@ -134,7 +134,8 @@ describe('safety (spec ch. 12)', () => {
   });
 
   it('empty tank: PAUSED with the valve shut; RESUME is refused until the tank is refilled, then the job finishes', () => {
-    const sim = marking(cfg({ paint: { initialL: 0.5 } }));
+    // the return-to-base check would send the robot home first (decision 55): test the fallback pause alone
+    const sim = marking(cfg({ paint: { initialL: 0.5 }, safety: { autoHome: false } }));
     for (let t = 0; t < 120 && sim.state === 'MARKING'; t += 0.5) sim.runFor(0.5);
     expect(sim.state).toBe('PAUSED');
     sim.runFor(0.3); // solenoid close delay

@@ -66,7 +66,10 @@
     "watchdogS": 0.5,
     "rtkLossS": 0.5,
     "hAccMaxM": 0.05,
-    "abLengthTolM": 0.1
+    "abLengthTolM": 0.1,
+    "autoHome": true,
+    "homeReserveL": 0.3,
+    "homeVolt": 25.7
   },
   "sim": {
     "physicsHz": 200,

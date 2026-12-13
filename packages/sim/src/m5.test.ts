@@ -266,7 +266,8 @@ describe('mission states (spec ch. 12)', () => {
   });
 
   it('the robot tracks its tank while marking, and an empty tank pauses the job', () => {
-    const c = cfg({ paint: { initialL: 0.3 } });
+    // with return-to-base on, the robot would go back first (decision 55): test the spec pause alone
+    const c = cfg({ paint: { initialL: 0.3 }, safety: { autoHome: false } });
     const sim = new Simulator({ config: c, start: { x: -1, y: -1, theta: 0 }, frame: FRAME, localization: 'truth' });
     sim.runFor(0.6);
     sim.handle({ type: 'field.load', template: 'futsal' });

@@ -56,7 +56,9 @@ type Phase =
   | { kind: 'paint'; path: Path; s: number; s0: number; sOn: number; sOff: number; sItem: number; vItem: number; sprayedTo: number }
   | { kind: 'dot'; until: number; opened: boolean }
   /** placeholder resolved on the next step into turn → transit → turn → paint */
-  | { kind: 'resume'; target: Vec2; heading: number; next: Phase };
+  | { kind: 'resume'; target: Vec2; heading: number; next: Phase }
+  /** at the home point, waiting (decision 55) */
+  | { kind: 'parked' };
 
 /**
  * Runs a mission plan (spec ch. 10–12, MARKING sub-states): for each item TRANSIT (turn to face,
@@ -75,6 +77,10 @@ export class MissionExecutor {
   track: { ref: { x: number; y: number; theta: number }; ex: number; ey: number; eth: number; vr: number } | null = null;
   paintedLen = 0;
   done = false;
+  /** Where to go back to between lines (decision 55); null while working. */
+  homeTarget: Vec2 | null = null;
+  /** Reached the home point and stopped there. */
+  atHome = false;
   private phase: Phase | null = null;
   private doneLen = 0;
   private stillSince: number | null = null;
@@ -98,13 +104,31 @@ export class MissionExecutor {
     return Math.max(0, this.plan.estTimeS * (1 - this.progress));
   }
 
-  /** Restart the current item from its transit (after a pause). */
+  /** Between two items: nothing under way, the next one not started. */
+  get between(): boolean {
+    return this.phase === null && !this.done;
+  }
+
+  /** Drive to `target` before the next item and stop there; call between items. */
+  goHome(target: Vec2): void {
+    this.homeTarget = target;
+    this.atHome = false;
+  }
+
   /**
    * After a pause: carry on painting from where the spray stopped. The robot drives back to a
    * lead-in before that point, aligns and opens the valve there again (a small overlap), so the line
    * is neither doubled nor gapped. Other phases simply start again.
    */
   restartItem(): void {
+    if (this.homeTarget) {
+      // back from home: the next item starts with a transit from here
+      this.homeTarget = null;
+      this.atHome = false;
+      this.phase = null;
+      this.paintedLen = this.doneLen;
+      return;
+    }
     const ph = this.phase;
     if (ph?.kind === 'turn' && ph.next.kind === 'paint' && ph.next.sprayedTo > ph.next.sItem) {
       this.phase = ph.next;
@@ -128,6 +152,17 @@ export class MissionExecutor {
     const stop: Act = { v: 0, omega: 0, valve: false };
     this.track = null;
     if (this.done) return stop;
+    if (!this.phase && this.homeTarget && !this.atHome) {
+      const h = this.homeTarget;
+      const d = Math.hypot(h.x - x.pose.x, h.y - x.pose.y);
+      const park: Phase = { kind: 'parked' };
+      this.phase = d < 0.05 ? park : { kind: 'turn', target: Math.atan2(h.y - x.pose.y, h.x - x.pose.x), next: { kind: 'transit', path: new Path([lineSeg({ x: x.pose.x, y: x.pose.y }, h)]), s: 0, then: park } };
+    }
+    if (this.phase?.kind === 'parked') {
+      this.atHome = true;
+      this.sub = 'NEXT_ITEM';
+      return stop;
+    }
     if (!this.phase) {
       const it = this.item;
       if (!it) {
@@ -175,6 +210,8 @@ export class MissionExecutor {
       }
       return { v: 0, omega: 0, valve: true };
     }
+
+    if (ph.kind === 'parked') return stop;
 
     // follow a path (transit or paint)
     const path = ph.path;

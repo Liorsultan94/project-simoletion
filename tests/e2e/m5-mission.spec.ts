@@ -182,7 +182,7 @@ test('the demo can be stopped from its caption', async ({ page }) => {
   await expect(page.getByTestId('demo-start')).toBeVisible();
 });
 
-test('an empty tank pauses the job; "I refilled the tank" lets it carry on', async ({ page, isMobile }) => {
+test('low paint: the robot goes back to where it started; "I refilled the tank" lets it carry on', async ({ page, isMobile }) => {
   test.skip(isMobile, 'a long mission; once is enough');
   test.setTimeout(240_000);
   await page.evaluate(() => localStorage.setItem('fm.config.patch.v1', JSON.stringify({ paint: { initialL: 1.5 } })));
@@ -194,9 +194,10 @@ test('an empty tank pauses the job; "I refilled the tank" lets it carry on', asy
   await act.click();
   await page.getByTestId('speed-20').click();
   await expect(act).toContainText('מילאתי את המכל', { timeout: 120_000 });
+  await expect(page.getByText('הרובוט חזר לבסיס. מלאו את המכל')).toBeVisible();
   await page.getByTestId('speed-1').click();
   await act.click();
-  await expect(page.locator('.toast')).toContainText('המכל מולא');
+  await expect(page.locator('.toast', { hasText: 'המכל מולא' })).toBeVisible();
   await expect(act).toContainText('המשך סימון');
   await act.click();
   await expect(act).toContainText('השהיה', { timeout: 10_000 });

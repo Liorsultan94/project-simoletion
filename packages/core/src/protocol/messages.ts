@@ -35,6 +35,8 @@ export type Command =
   /** skip: primitive ids to leave out this time (selective marking, decision 54). */
   | { type: 'mission.plan'; skip?: string[] }
   | { type: 'mission.start' }
+  /** The battery was swapped for a full one (at the home point, decision 55). */
+  | { type: 'battery.swap' }
   | { type: 'mission.pause' }
   | { type: 'mission.resume' }
   | { type: 'mission.abort' }
@@ -71,6 +73,8 @@ export interface Telemetry {
   mission?: {
     itemIndex: number; itemCount: number; progress: number;
     crossTrack: number; paintedLen: number; etaS: number;
+    /** Gone back to where the job started for paint or a battery (decision 55). */
+    home?: { state: 'going' | 'docked'; reason: 'tank' | 'battery' };
   };
   /** Pose EKF health (spec ch. 8). */
   ekf?: {

@@ -136,6 +136,13 @@ export class Simulator {
   private events: EventMsg[] = [];
   // field, origin and mission (robot side)
   field: FieldDef | null = null;
+  /** Where the job started: the robot comes back here for paint or a battery (decision 55). Field frame. */
+  private dock: { x: number; y: number } | null = null;
+  homeReason: 'tank' | 'battery' | null = null;
+  /** The operator refilled or swapped at home: no longer waiting for them, only for RESUME. */
+  private homeFixed = false;
+  private litresPerM = 0;
+  private litresPerDot = 0;
   /** The part of the field being marked this time: the field less the lines left out (decision 54). */
   markField: FieldDef | null = null;
   private origin: { A?: { x: number; y: number }; B?: { x: number; y: number } } = {};
@@ -241,9 +248,19 @@ export class Simulator {
         this.paint.tankL = l; // the operator poured the paint in (truth)
         this.tankEst = l; // and told the robot the new level
         this.tankEmptySent = false;
+        if (this.homeReason === 'tank' && !this.needsPaintHome()) this.homeFixed = true;
         this.emit('info', 'paint.refilled', `Tank refilled to ${l.toFixed(1)} L`);
         return;
       }
+      case 'battery.swap':
+        if (!['IDLE', 'PLANNED', 'PAUSED', 'FAULT', 'DONE'].includes(this.state)) {
+          return this.emit('warn', 'swap.moving', 'Stop the robot before swapping the battery');
+        }
+        this.soc = 1;
+        this.batteryWarned = false;
+        if (this.homeReason === 'battery') this.homeFixed = true;
+        this.emit('info', 'battery.swapped', 'Battery swapped');
+        return;
       case 'paint.flush':
         if (this.state !== 'IDLE' || !(cmd.seconds > 0)) return;
         this.paint.pumpOn = true;
@@ -320,6 +337,8 @@ export class Simulator {
         const c = this.config;
         const pose = this.fieldPose();
         const w = lineWidth(c);
+        this.litresPerM = w * (c.paint.wetThicknessMm / 1000) * 1000;
+        this.litresPerDot = nozzleFlow(c, c.pump.setPressureBar) * c.paint.dotTimeS * 1000;
         this.plan = planMission(mark, pose, {
           vPaint: paintSpeed(c),
           vTransit: c.limits.vTransitMax,
@@ -342,6 +361,11 @@ export class Simulator {
         if (this.state !== 'PLANNED' && this.state !== 'DONE') return;
         if (!this.plan) return;
         this.exec = new MissionExecutor(this.plan, () => this.config, paintSpeed(this.config));
+        {
+          const fp = this.fieldPose();
+          this.dock = { x: fp.x, y: fp.y };
+        }
+        this.homeReason = null;
         this.metrics.reset();
         this.timeSplit = { paint: 0, transit: 0, align: 0, wait: 0 };
         this.missionT0 = this.t;
@@ -371,6 +395,9 @@ export class Simulator {
         if (this.state === 'PAUSED' && this.exec) {
           // an empty tank would pause the job again at once: refill first
           if (this.tankEst < 0.1) return this.emit('warn', 'resume.tankEmpty', 'The tank is empty');
+          if (this.homeReason === 'tank' && this.needsPaintHome()) return this.emit('warn', 'resume.tankLow', 'Not enough paint for the next line');
+          if (this.homeReason === 'battery' && this.voltMeas < this.config.safety.homeVolt) return this.emit('warn', 'resume.batteryLow', 'Swap the battery first');
+          this.homeReason = null;
           this.exec.restartItem();
           this.state = 'READY';
           this.emit('info', 'mission.resumed', 'Resumed');
@@ -616,6 +643,29 @@ export class Simulator {
     return { x: f.x, y: f.y, theta: wrapAngle(p.theta - this.frame.alpha) };
   }
 
+  /** Paint the next item needs, and whether the tank would drop below the reserve (decision 55). */
+  private needsPaintHome(): boolean {
+    const it = this.exec?.item;
+    if (!it) return false;
+    const c = this.config;
+    const need = it.kind === 'dot' ? this.litresPerDot : it.length * this.litresPerM;
+    // an item bigger than a full tank cannot be helped by going home: the empty-tank pause covers it
+    if (need + c.safety.homeReserveL > c.paint.tankVolumeL) return false;
+    return this.tankEst - need < c.safety.homeReserveL;
+  }
+
+  /** Between two lines: go back to where the job started if paint or the battery will not last the next one. */
+  private homeCheck(): void {
+    const ex = this.exec;
+    if (!ex || !this.dock || !this.config.safety.autoHome || !ex.between || ex.homeTarget) return;
+    const reason = this.needsPaintHome() ? 'tank' : this.voltMeas < this.config.safety.homeVolt ? 'battery' : null;
+    if (!reason) return;
+    this.homeReason = reason;
+    this.homeFixed = false;
+    ex.goHome(this.dock);
+    this.emit('info', `home.${reason}`, reason === 'tank' ? 'Going back for paint' : 'Going back for a battery');
+  }
+
   private onFieldChange(): void {
     if (this.state === 'PLANNED') this.state = 'IDLE';
     this.placeFieldInSite();
@@ -655,6 +705,7 @@ export class Simulator {
       return;
     }
     if (this.state === 'MARKING' && this.exec) {
+      this.homeCheck();
       const fp = this.fieldPose();
       const act = this.exec.step(
         {
@@ -677,6 +728,12 @@ export class Simulator {
       const w2 = wheelsFromTwist(v, this.shaped.omega, c.robot.trackWidth);
       this.wheelCmd = { L: w2.vL, R: w2.vR };
       this.paint.setValve(act.valve, this.t);
+      if (this.exec.atHome) {
+        this.state = 'PAUSED';
+        this.paint.setValve(false, this.t);
+        this.emit('warn', `home.docked.${this.homeReason}`, this.homeReason === 'battery' ? 'Back home: swap the battery' : 'Back home: refill the tank');
+        return;
+      }
       if (this.exec.done) {
         this.state = 'DONE';
         this.paint.setValve(false, this.t);
@@ -870,6 +927,9 @@ export class Simulator {
             crossTrack: this.exec.crossTrack,
             paintedLen: this.exec.paintedLen,
             etaS: this.exec.etaS,
+            ...(this.exec.homeTarget && this.homeReason && !this.homeFixed
+              ? { home: { state: this.exec.atHome ? ('docked' as const) : ('going' as const), reason: this.homeReason } }
+              : {}),
           }
         : undefined,
       frame: { A: { ...this.frame.A }, alpha: this.frame.alpha, set: this.originSet },
