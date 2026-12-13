@@ -1,4 +1,5 @@
 import { create } from 'zustand';
+import { history } from './history';
 import {
   applyConfigPatch, checkParams, FIELD_DEFAULTS, GRASS_TEMPLATES, parseConfig, type Command, type Config, type DeepPartial,
   type EventMsg, type FieldFrame, type FieldTemplateId, type GrassTemplateId, type MissionPlan, type Pose, type SiteRect, type Telemetry, type Vec2,
@@ -230,6 +231,7 @@ export const useApp = create<AppState>((set, get) => ({
     const tr = new SimTransport(get().config, get().parkedPose);
     const offs = [
       tr.on('telemetry', (tel) => {
+        history.push(tel);
         const prev = get().telemetry;
         let trail = get().trail;
         if (prev && tel.t < prev.t) trail = [];
@@ -348,6 +350,7 @@ export const useApp = create<AppState>((set, get) => ({
     if (action === 'pause' || action === 'step') set({ simPlaying: false });
     if (action === 'reset') {
       // a new run starts with an unscanned area and no field
+      history.clear();
       set({ trail: [], tracks: [], events: [], estopLatched: false, plan: null, results: null, site: null, scanBoundary: [], fieldConfirmed: false });
     }
   },
