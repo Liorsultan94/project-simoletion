@@ -3,11 +3,41 @@ import { derive } from '@fm/core';
 import { defaultConfig, useApp } from '../store';
 import { TOUR_KEY } from '../components/Coach';
 import { t, tk } from '../i18n';
-import { Icon } from '../components/Icon';
+import { Icon, type IconName } from '../components/Icon';
 import { Soon } from '../components/Soon';
 import { setThemePref, themePref, type ThemePref } from '../ui/theme';
 import { alert, alertSettings, saveAlertSettings, type AlertSettings } from '../ui/alerts';
 import { CONFIG_SECTIONS, CONFIG_UNITS, getPath, numericLeaves, patchFromPath } from '../config/meta';
+
+type Section = (typeof CONFIG_SECTIONS)[number];
+/** A quiet icon for each parameter group, as in a phone's settings list. */
+const SECTION_ICON: Record<Section, IconName> = {
+  robot: 'ruler',
+  motor: 'drive',
+  limits: 'gauge',
+  ground: 'field',
+  paint: 'droplet',
+  valve: 'target',
+  pump: 'waves',
+  battery: 'bolt',
+  gnss: 'satellite',
+  imu: 'scope',
+  encoder: 'clock',
+  ekf: 'cpu',
+  control: 'loop',
+  planner: 'goal',
+  safety: 'shield',
+  scan: 'search',
+  sim: 'sim',
+};
+
+function Tile({ icon }: { icon: IconName }) {
+  return (
+    <span className="ios-tile">
+      <Icon name={icon} width={17} height={17} />
+    </span>
+  );
+}
 
 function ConfigRow({ path, value }: { path: string; value: number }) {
   const patch = useApp((s) => s.patchConfig);
@@ -112,154 +142,167 @@ export function SettingsScreen() {
   ];
 
   return (
-    <div className="page" data-testid="screen-settings">
+    <div className="page settings-page" data-testid="screen-settings">
       <div className="page-head">
         <div>
           <h1>{t('settings.title')}</h1>
           <p>{t('settings.subtitle')}</p>
         </div>
-        <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
-          <button type="button" className="btn sm" onClick={exportConfig}>
-            <Icon name="download" /> {t('settings.export')}
-          </button>
-          <button type="button" className="btn sm" onClick={copyConfig}>
-            {t('settings.copy')}
-          </button>
-          <button type="button" className="btn sm" onClick={() => fileRef.current?.click()}>
-            <Icon name="upload" /> {t('settings.import')}
-          </button>
-          <button
-            type="button"
-            className="btn sm danger"
-            onClick={() => {
-              resetConfig();
-              toast(t('settings.reset.done'), 'ok');
-            }}
-          >
-            <Icon name="reset" /> {t('settings.resetAll')}
-          </button>
-          <input
-            ref={fileRef}
-            type="file"
-            accept="application/json,.json"
-            hidden
-            onChange={(e) => {
-              const f = e.target.files?.[0];
-              if (f) void importConfig(f);
-              e.target.value = '';
-            }}
-          />
-        </div>
       </div>
 
-      <ThemeCard />
-      <AlertsCard />
+      <div className="set-grid">
+        <div className="set-col">
+          <ThemeCard />
+          <AlertsCard />
 
-      <section className="card tour-card">
-        <h2>{t('tour.settings')}</h2>
-        <p className="muted">{t('tour.settingsHint')}</p>
-        <button
-          type="button"
-          className="btn sm"
-          data-testid="tour-again"
-          onClick={() => {
-            try {
-              localStorage.removeItem(TOUR_KEY);
-            } catch {
-              /* ignore */
-            }
-            useApp.getState().go('map');
-            window.dispatchEvent(new Event('fm:tour'));
-          }}
-        >
-          {t('tour.again')}
-        </button>
-      </section>
-
-      <section className="card">
-        <h2>{t('settings.derived')}</h2>
-        <div className="derived">
-          {derived.map((x) => (
-            <div key={x.k} className="stat">
-              <span className="label">{tk(x.k)}</span>
-              <span className="value num">
-                {x.v}
-                <small>{x.u}</small>
-              </span>
-            </div>
-          ))}
-        </div>
-      </section>
-
-      <section className="card">
-        <h2>
-          <Icon name="ruler" width={18} height={18} /> {t('settings.calib')} <Soon m="M8" />
-        </h2>
-        <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
-          {(['wheelRadius', 'trackWidth', 'nozzleOffset'] as const).map((k) => (
-            <button key={k} type="button" className="btn sm" disabled>
-              {tk(`settings.calib.${k}`)}
-            </button>
-          ))}
-        </div>
-      </section>
-
-      <div style={{ position: 'relative' }}>
-        <Icon
-          name="search"
-          width={18}
-          height={18}
-          style={{ position: 'absolute', insetInlineStart: 12, top: 12, color: 'var(--muted)' }}
-        />
-        <input
-          className="input"
-          style={{ paddingInlineStart: 38 }}
-          placeholder={t('settings.search')}
-          value={q}
-          onChange={(e) => setQ(e.target.value)}
-          data-testid="settings-search"
-        />
-      </div>
-
-      <div>
-        {sections.length === 0 && <div className="empty">{t('settings.noResults')}</div>}
-        {sections.map(({ s, rows }) => (
-          <details key={s} className="cfg-section" open={!!q || s === 'robot'}>
-            <summary>
-              {tk(`cfg.section.${s}`)}
-              <span className="count num">{rows.length}</span>
-              <Icon name="chevron" className="chev" />
-            </summary>
-            <div className="cfg-rows">
-              {rows.map(([p, v]) => (
-                <ConfigRow key={p} path={p} value={v} />
-              ))}
-              {s === 'battery' && !q && (
-                <div style={{ padding: '10px 14px' }}>
-                  <div style={{ color: 'var(--text-2)', fontSize: 13, marginBottom: 6 }}>{t('settings.ocv')}</div>
-                  <table className="ocv num">
-                    <thead>
-                      <tr>
-                        <th>SoC</th>
-                        {config.battery.ocv.map(([soc]) => (
-                          <th key={soc}>{Math.round(soc * 100)}%</th>
-                        ))}
-                      </tr>
-                    </thead>
-                    <tbody>
-                      <tr>
-                        <th>V</th>
-                        {config.battery.ocv.map(([soc, v]) => (
-                          <td key={soc}>{v.toFixed(1)}</td>
-                        ))}
-                      </tr>
-                    </tbody>
-                  </table>
+          <section className="ios-group">
+            <h2 className="ios-head">{t('settings.group.tools')}</h2>
+            <div className="ios-list">
+              <div className="ios-row">
+                <Tile icon="play" />
+                <div className="ios-body">
+                  <b>{t('tour.settings')}</b>
+                  <small>{t('tour.settingsHint')}</small>
                 </div>
-              )}
+                <button
+                  type="button"
+                  className="btn sm"
+                  data-testid="tour-again"
+                  onClick={() => {
+                    try {
+                      localStorage.removeItem(TOUR_KEY);
+                    } catch {
+                      /* ignore */
+                    }
+                    useApp.getState().go('map');
+                    window.dispatchEvent(new Event('fm:tour'));
+                  }}
+                >
+                  {t('tour.again')}
+                </button>
+              </div>
+              <div className="ios-row dim">
+                <Tile icon="ruler" />
+                <div className="ios-body">
+                  <b>{t('settings.calib')}</b>
+                  <small>{t('settings.calib.hint')}</small>
+                </div>
+                <Soon m="M8" />
+              </div>
             </div>
-          </details>
-        ))}
+          </section>
+
+          <section className="ios-group">
+            <h2 className="ios-head">{t('settings.derived')}</h2>
+            <div className="ios-list derived">
+              {derived.map((x) => (
+                <div key={x.k} className="stat">
+                  <span className="label">{tk(x.k)}</span>
+                  <span className="value num">
+                    {x.v}
+                    <small>{x.u}</small>
+                  </span>
+                </div>
+              ))}
+            </div>
+          </section>
+        </div>
+
+        <section className="set-col ios-group">
+          <h2 className="ios-head">{t('settings.group.params')}</h2>
+          <div className="set-search">
+            <Icon name="search" width={18} height={18} />
+            <input
+              className="input"
+              placeholder={t('settings.search')}
+              value={q}
+              onChange={(e) => setQ(e.target.value)}
+              data-testid="settings-search"
+            />
+          </div>
+          <div className="ios-sections">
+            {sections.length === 0 && <div className="empty">{t('settings.noResults')}</div>}
+            {sections.map(({ s, rows }) => {
+              const mod = rows.filter(([p, v]) => getPath(defaultConfig, p) !== v).length;
+              return (
+                <details key={s} className="cfg-section" open={!!q || s === 'robot'}>
+                  <summary>
+                    <Tile icon={SECTION_ICON[s]} />
+                    <span className="nm">{tk(`cfg.section.${s}`)}</span>
+                    {mod > 0 && <span className="mod-dot" title={t('settings.modified')} />}
+                    <span className="count num">{rows.length}</span>
+                    <Icon name="chevron" className="chev" />
+                  </summary>
+                  <div className="cfg-rows">
+                    {rows.map(([p, v]) => (
+                      <ConfigRow key={p} path={p} value={v} />
+                    ))}
+                    {s === 'battery' && !q && (
+                      <div style={{ padding: '10px 14px' }}>
+                        <div style={{ color: 'var(--text-2)', fontSize: 13, marginBottom: 6 }}>{t('settings.ocv')}</div>
+                        <table className="ocv num">
+                          <thead>
+                            <tr>
+                              <th>SoC</th>
+                              {config.battery.ocv.map(([soc]) => (
+                                <th key={soc}>{Math.round(soc * 100)}%</th>
+                              ))}
+                            </tr>
+                          </thead>
+                          <tbody>
+                            <tr>
+                              <th>V</th>
+                              {config.battery.ocv.map(([soc, v]) => (
+                                <td key={soc}>{v.toFixed(1)}</td>
+                              ))}
+                            </tr>
+                          </tbody>
+                        </table>
+                      </div>
+                    )}
+                  </div>
+                </details>
+              );
+            })}
+          </div>
+          <h2 className="ios-head">{t('settings.group.file')}</h2>
+          <div className="ios-list set-file">
+            <button type="button" className="ios-row link" onClick={exportConfig}>
+              <Tile icon="download" />
+              <span className="ios-body"><b>{t('settings.export')}</b></span>
+            </button>
+            <button type="button" className="ios-row link" onClick={copyConfig}>
+              <Tile icon="layers" />
+              <span className="ios-body"><b>{t('settings.copy')}</b></span>
+            </button>
+            <button type="button" className="ios-row link" onClick={() => fileRef.current?.click()}>
+              <Tile icon="upload" />
+              <span className="ios-body"><b>{t('settings.import')}</b></span>
+            </button>
+            <button
+              type="button"
+              className="ios-row link danger"
+              onClick={() => {
+                resetConfig();
+                toast(t('settings.reset.done'), 'ok');
+              }}
+            >
+              <Tile icon="reset" />
+              <span className="ios-body"><b>{t('settings.resetAll')}</b></span>
+            </button>
+            <input
+              ref={fileRef}
+              type="file"
+              accept="application/json,.json"
+              hidden
+              onChange={(e) => {
+                const f = e.target.files?.[0];
+                if (f) void importConfig(f);
+                e.target.value = '';
+              }}
+            />
+          </div>
+        </section>
       </div>
     </div>
   );
@@ -270,25 +313,32 @@ function ThemeCard() {
   const [pref, setPref] = useState<ThemePref>(themePref);
   const opts: ThemePref[] = ['auto', 'light', 'dark'];
   return (
-    <section className="card theme-card">
-      <h2>{t('theme.title')}</h2>
-      <p className="muted">{t('theme.hint')}</p>
-      <div className="seg theme-seg" role="radiogroup" aria-label={t('theme.title')}>
-        {opts.map((o) => (
-          <button
-            key={o}
-            type="button"
-            role="radio"
-            aria-checked={pref === o}
-            data-testid={`theme-${o}`}
-            onClick={() => {
-              setPref(o);
-              setThemePref(o);
-            }}
-          >
-            {tk(`theme.${o}`)}
-          </button>
-        ))}
+    <section className="ios-group">
+      <h2 className="ios-head">{t('settings.group.app')}</h2>
+      <div className="ios-list">
+        <div className="ios-row wrap">
+          <Tile icon="moon" />
+          <div className="ios-body">
+            <b>{t('theme.short')}</b>
+          </div>
+          <div className="seg theme-seg" role="radiogroup" aria-label={t('theme.title')}>
+            {opts.map((o) => (
+              <button
+                key={o}
+                type="button"
+                role="radio"
+                aria-checked={pref === o}
+                data-testid={`theme-${o}`}
+                onClick={() => {
+                  setPref(o);
+                  setThemePref(o);
+                }}
+              >
+                {tk(`theme.${o}`)}
+              </button>
+            ))}
+          </div>
+        </div>
       </div>
     </section>
   );
@@ -308,14 +358,17 @@ function AlertsCard() {
     { key: 'vibrate', label: t('alerts.vibrate') },
     { key: 'notify', label: t('alerts.notify') },
   ];
+  const icons: Record<keyof AlertSettings, IconName> = { sound: 'bell', vibrate: 'waves', notify: 'sparkle' };
   return (
-    <section className="card alerts-card" data-testid="alerts-card">
-      <h2>{t('alerts.title')}</h2>
-      <p className="muted">{t('alerts.hint')}</p>
-      <div className="alert-rows">
+    <section className="ios-group alerts-card" data-testid="alerts-card">
+      <h2 className="ios-head">{t('alerts.title')}</h2>
+      <div className="ios-list">
         {rows.map((r) => (
-          <label key={r.key} className="layer-row">
-            <span className="nm">{r.label}</span>
+          <label key={r.key} className="ios-row">
+            <Tile icon={icons[r.key]} />
+            <span className="ios-body">
+              <b>{r.label}</b>
+            </span>
             <input
               type="checkbox"
               className="toggle"
@@ -334,11 +387,15 @@ function AlertsCard() {
             />
           </label>
         ))}
+        <div className="ios-row">
+          <span className="ios-body">
+            <small>{perm === 'denied' ? t('alerts.denied') : t('alerts.hint')}</small>
+          </span>
+          <button type="button" className="btn sm" data-testid="alerts-test" onClick={() => alert('fault', t('alerts.testText'), s)}>
+            {t('alerts.test')}
+          </button>
+        </div>
       </div>
-      {perm === 'denied' && <p className="muted sm">{t('alerts.denied')}</p>}
-      <button type="button" className="btn sm" data-testid="alerts-test" onClick={() => alert('fault', t('alerts.testText'), s)}>
-        {t('alerts.test')}
-      </button>
     </section>
   );
 }

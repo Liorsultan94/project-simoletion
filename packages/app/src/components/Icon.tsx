@@ -191,6 +191,41 @@ const paths: Record<string, ReactNode> = {
       <path d="M4 7l3 4h10l3-4M7 11v8M17 11v8M10 11v8M14 11v8M7 15h10" />
     </>
   ),
+  moon: <path d="M20 14.5A8 8 0 1 1 9.5 4a6.5 6.5 0 0 0 10.5 10.5Z" />,
+  cpu: (
+    <>
+      <rect x="6" y="6" width="12" height="12" rx="2" />
+      <rect x="9.5" y="9.5" width="5" height="5" rx="1" />
+      <path d="M9 3v3M15 3v3M9 18v3M15 18v3M3 9h3M3 15h3M18 9h3M18 15h3" />
+    </>
+  ),
+  gauge: (
+    <>
+      <path d="M4.5 17a8.5 8.5 0 1 1 15 0" />
+      <path d="m12 13 4-4" />
+      <circle cx="12" cy="13" r="1.4" />
+    </>
+  ),
+  satellite: (
+    <>
+      <path d="m8 8 8 8M5 11l6-6 3 3-6 6-3-3ZM13 19l6-6" />
+      <path d="M16 21a5 5 0 0 0 5-5M17.5 17.5" />
+      <path d="M4 20l3-3" />
+    </>
+  ),
+  shield: (
+    <>
+      <path d="M12 3 5 6v5.5c0 4.4 3 7.6 7 9.5 4-1.9 7-5.1 7-9.5V6l-7-3Z" />
+      <path d="m9 12 2 2 4-4" />
+    </>
+  ),
+  thermo: (
+    <>
+      <path d="M10 14.5V5a2 2 0 1 1 4 0v9.5a4 4 0 1 1-4 0Z" />
+      <path d="M12 9v7" />
+    </>
+  ),
+  sparkle: <path d="M12 3v4M12 17v4M3 12h4M17 12h4M6 6l2.5 2.5M15.5 15.5 18 18M18 6l-2.5 2.5M8.5 15.5 6 18" />,
 };
 
 export type IconName = keyof typeof paths;

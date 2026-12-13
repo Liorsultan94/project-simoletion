@@ -776,5 +776,11 @@
   "xray.v.off": "כבויה",
   "xray.v.open": "פתוח — מרסס",
   "xray.v.shut": "סגור",
-  "map.cam.xray": "מבט רנטגן"
+  "map.cam.xray": "מבט רנטגן",
+  "settings.group.app": "מראה",
+  "settings.group.tools": "הדרכה וכיול",
+  "settings.group.params": "פרמטרי הרובוט",
+  "settings.group.file": "קובץ תצורה",
+  "settings.calib.hint": "רדיוס גלגל, רוחב בין גלגלים והיסט פייה",
+  "theme.short": "יום או לילה"
 }
