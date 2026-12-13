@@ -61,7 +61,7 @@ export function StatusBar() {
           </span>
         )}
 
-        <span className={`chip ${kind === 'none' ? '' : 'ok'}`} data-testid="chip-link">
+        <span className={`chip ${kind === 'none' ? '' : 'ok'}`} data-testid="chip-link" data-kind={kind}>
           <span className="dot" />
           {tk(`status.link.${kind}`)}
         </span>
