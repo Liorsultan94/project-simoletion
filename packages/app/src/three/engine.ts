@@ -12,6 +12,7 @@ import { stateColor, type RobotLook } from '../canvas/robot2d';
 import { bakeField } from './bake';
 import { buildLines, type Lines3D } from './lines3d';
 import { Paint3D } from './paint3d';
+import { PoseSmoother } from './poseSmooth';
 import { Mist3D, siteMesh, Tracks3D } from './live3d';
 import { buildStadium3D, type Stadium3D } from './stadium3d';
 import type { TrackPoint } from '../store';
@@ -103,7 +104,11 @@ export class StadiumEngine {
   private field: FieldDef | null = null;
   private frame: FieldFrame = { A: { x: 0, y: 0 }, alpha: 0 };
   private fieldKey = '';
+  /** The pose drawn this frame (smoothed between telemetry frames). */
   private pose: Pose = { x: 0, y: 0, theta: 0 };
+  private smooth = new PoseSmoother();
+  private smoothTruth = new PoseSmoother();
+  private hasTruth = false;
   /** The first real pose has arrived (until then the camera aims at the default pose). */
   private posed = false;
   private followPrev: THREE.Vector3 | null = null;
@@ -634,7 +639,11 @@ export class StadiumEngine {
     }
     const robot = this.robot!;
     const ghost = this.ghost!;
-    this.pose = pose;
+    const now = performance.now();
+    this.smooth.push(pose, now);
+    if (truth) this.smoothTruth.push(truth, now);
+    this.hasTruth = !!truth;
+    this.pose = this.smooth.at(now);
     if (!this.posed && (pose.x !== 0 || pose.y !== 0)) {
       this.posed = true;
       // the camera was aimed before the first telemetry: aim it at the robot, unless the person has moved it
@@ -645,17 +654,26 @@ export class StadiumEngine {
     }
     robot.group.visible = show;
     robot.marker.visible = show;
-    robot.group.position.set(pose.x, pose.y, 0);
-    robot.group.rotation.set(0, 0, pose.theta);
-    robot.marker.position.set(pose.x, pose.y, 0);
-    robot.marker.rotation.set(0, 0, pose.theta);
     robot.setLook(stateColor(look.state), look.tank, look.state === 'MARKING');
     ghost.group.visible = showTruth && !!truth;
-    if (truth) {
-      ghost.group.position.set(truth.x, truth.y, 0);
-      ghost.group.rotation.set(0, 0, truth.theta);
-    }
+    this.placeRobot(now);
     this.dirty = true;
+  }
+
+  /** Put the robot (and the truth ghost) at their smoothed poses for this frame. */
+  private placeRobot(now: number): void {
+    const robot = this.robot;
+    if (!robot) return;
+    const p = (this.pose = this.smooth.at(now));
+    robot.group.position.set(p.x, p.y, 0);
+    robot.group.rotation.set(0, 0, p.theta);
+    robot.marker.position.set(p.x, p.y, 0);
+    robot.marker.rotation.set(0, 0, p.theta);
+    if (this.ghost && this.hasTruth) {
+      const t = this.smoothTruth.at(now);
+      this.ghost.group.position.set(t.x, t.y, 0);
+      this.ghost.group.rotation.set(0, 0, t.theta);
+    }
   }
 
   /** Camera pose for a preset (position, target). */
@@ -751,6 +769,10 @@ export class StadiumEngine {
       this.camera.position.z += Math.sin(k * Math.PI) * fl.p0.distanceTo(fl.p1) * 0.12;
       this.controls.target.lerpVectors(fl.t0, fl.t1, k);
       if (k >= 1) this.flight = null;
+      this.dirty = true;
+    }
+    if (this.smooth.moving(now) || this.smoothTruth.moving(now)) {
+      this.placeRobot(now);
       this.dirty = true;
     }
     if (follows(this.preset) && this.followPrev) {

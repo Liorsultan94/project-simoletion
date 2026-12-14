@@ -115,10 +115,13 @@ export function paintReport(field: FieldDef, raster: PaintRaster, w: number, tar
   let gaps = 0;
   const perId: PaintReport['perId'] = {};
   const step = cell;
+  // the band is filled at half a cell: a whole-cell step skips cells on diagonals and arcs, and good
+  // paint there was counted as overspray (decision 63)
+  const fine = cell / 2;
   for (const p of field.primitives) {
     if (p.kind === 'dot') {
-      for (let x = -p.r - 0.01; x <= p.r + 0.01; x += step)
-        for (let y = -p.r - 0.01; y <= p.r + 0.01; y += step) if (Math.hypot(x, y) <= p.r + 0.01) band.add(key(p.p.x + x, p.p.y + y));
+      for (let x = -p.r - 0.01; x <= p.r + 0.01; x += fine)
+        for (let y = -p.r - 0.01; y <= p.r + 0.01; y += fine) if (Math.hypot(x, y) <= p.r + 0.01) band.add(key(p.p.x + x, p.p.y + y));
       continue;
     }
     const path = new Path([segFromPrimitive(p, false)]);
@@ -126,11 +129,12 @@ export function paintReport(field: FieldDef, raster: PaintRaster, w: number, tar
     let pn = 0;
     let pok = 0;
     let pgaps = 0;
-    for (let s = 0; s <= path.length; s += step) {
-      const r = path.at(s);
+    for (let s = 0; s <= path.length + fine / 2; s += fine) {
+      const r = path.at(Math.min(s, path.length));
       const nx = -Math.sin(r.theta);
       const ny = Math.cos(r.theta);
-      for (let d = -(w / 2 + 0.01); d <= w / 2 + 0.01 + 1e-9; d += step) band.add(key(r.p.x + nx * d, r.p.y + ny * d));
+      for (let d = -(w / 2 + 0.01); d <= w / 2 + 0.01 + 1e-9; d += fine) band.add(key(r.p.x + nx * d, r.p.y + ny * d));
+      if (Math.round(s / fine) % 2 !== 0) continue; // coverage and gaps keep the one-cell step
       const inner = s >= w / 2 && s <= path.length - w / 2;
       if (inner) {
         for (let d = -(w / 2 - 0.015); d <= w / 2 - 0.015 + 1e-9; d += step) {

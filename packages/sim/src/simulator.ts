@@ -217,7 +217,7 @@ export class Simulator {
     this.useTruth = init.localization === 'truth';
     this.ekf = new PoseEKF(start, {
       sigmaV: c0.ekf.sigmaV, sigmaOmega: c0.ekf.sigmaOmega, historyS: c0.ekf.historyS, gate: c0.ekf.mahalanobisGate,
-      antenna: c0.robot.antennaOffset,
+      antenna: c0.robot.antennaOffset, gyroNoise: c0.imu.gyroNoise, biasWalk: c0.imu.biasWalk,
     });
     this.gyroBias = c0.imu.gyroBias;
     this.prevTruthTheta = start.theta;

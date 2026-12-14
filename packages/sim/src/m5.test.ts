@@ -355,3 +355,18 @@ describe('EKF (spec ch. 8)', () => {
     expect(Math.hypot(sim.ekf.x.x - before.x, sim.ekf.x.y - before.y)).toBeLessThan(0.001);
   });
 });
+
+describe('accuracy on every seed (decision 63): full futsal on the EKF with the default calibration errors', () => {
+  for (const seed of [1, 7, 9, 42]) {
+    it(`seed ${seed}: finished, coverage ≥ 99%, no gaps, no paint off the lines`, () => {
+      const sim = runMission(cfg({ sim: { seed } }), 'futsal', 'ekf');
+      const r = sim.results()!;
+      expect(sim.state).toBe('DONE');
+      expect(r.coverage).toBeGreaterThan(0.99);
+      expect(r.gaps).toBe(0);
+      expect(r.overspray).toBeLessThan(0.005);
+      expect(r.rms).toBeLessThan(0.01);
+      expect(r.max).toBeLessThan(0.03);
+    }, 60000);
+  }
+});

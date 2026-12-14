@@ -55,8 +55,8 @@ export const SCENARIOS: readonly Scenario[] = [
   },
   {
     id: 'cornerSlip', seed: 42, field: { template: 'futsal' },
-    // the right wheel loses grip while the robot turns between lines
-    faults: [{ at: 20, sub: 'ALIGN', fault: 'wheel_slip', params: { wheel: 1, slip: 0.9 }, forS: 3 }],
+    // the right wheel loses grip in mid-line; in a turn in place the gyro and RTK now hold it (decision 63)
+    faults: [{ at: 20, sub: 'PAINT_LINE', fault: 'wheel_slip', params: { wheel: 1, slip: 0.9 }, forS: 3 }],
     expect: { state: 'FAULT', event: 'fault.cross_track' },
   },
   {

@@ -2,7 +2,8 @@ import { wrapAngle } from '../math/angles.js';
 import type { Vec2 } from '../math/vec2.js';
 import type { Pose } from '../geo/frames.js';
 
-type M3 = [number, number, number, number, number, number, number, number, number];
+/** 4×4 row-major. */
+type M4 = number[];
 
 export interface EkfOptions {
   /** Process noise (spec ch. 8): σv [m/s], σω [rad/s]. */
@@ -14,16 +15,26 @@ export interface EkfOptions {
   gate: number;
   /** Antenna position in the body frame [m]. */
   antenna: Vec2;
+  /** Gyro white noise [rad/s] per sample, for learning the bias while parked. */
+  gyroNoise?: number;
+  /** Gyro bias random walk [rad/s/√s] (decision 63). */
+  biasWalk?: number;
+  /**
+   * Process noise form: 'step' = spec ch. 8, Q = σ²Δt² per step; 'density' = σ²Δt (decision 23).
+   * With the gyro bias in the state the spec's form is used again (decision 63).
+   */
+  noise?: 'step' | 'density';
 }
 
 interface Snap {
   t: number;
-  x: Pose;
-  P: M3;
+  s: number[];
+  P: M4;
   /** The predict that led from this snapshot to the next one. */
   v: number;
-  omega: number;
+  gyro: number;
   dt: number;
+  still: boolean;
 }
 
 export interface EkfStatus {
@@ -38,84 +49,106 @@ export interface EkfStatus {
   headingInit: boolean;
 }
 
+const I = (r: number, c: number) => r * 4 + c;
+
 /**
- * Pose EKF of spec ch. 8: state [x, y, θ] of the nozzle (body origin) in the world frame.
- * Predict at 100 Hz from odometry speed and gyro rate; update at 10 Hz from the GNSS antenna
- * position, applied at the time it was measured (history of `historyS`, then predict again up to
- * now); Mahalanobis gate; initial heading from 2 m of straight driving.
+ * Pose EKF of spec ch. 8, with the gyro bias as a fourth state (decision 63): [x, y, θ, b] of the
+ * nozzle (body origin) in the world frame; the turn rate is gyro − b.
+ * Predict at 100 Hz from odometry speed and gyro rate; while the wheels stand still the gyro reading
+ * is a measurement of b (zero-velocity update). Update at 10 Hz from the GNSS antenna position,
+ * applied at the time it was measured (history of `historyS`, then predict again up to now);
+ * Mahalanobis gate; initial heading from 2 m of straight driving. While driving, GNSS fixes make the
+ * heading and with it the bias observable, so a slowly wandering bias is followed on the move too.
  * Pure robot software: it never sees the truth.
  */
 export class PoseEKF {
-  x: Pose;
-  P: M3;
+  private s: number[];
+  P: M4;
   t = 0;
   private hist: Snap[] = [];
   readonly status: EkfStatus = { sigmaX: 0, sigmaY: 0, sigmaTheta: 0, innov: 0, d2: 0, accepted: 0, rejected: 0, headingInit: false };
   private initPos = false;
   private headStart: Vec2 | null = null;
   private headOdo = 0;
+  private still = 0;
 
   constructor(
     start: Pose,
     private readonly o: EkfOptions,
-    /** σ of the start pose (position, heading). */
-    start0 = { pos: 1, theta: 0.5 },
+    /** σ of the start pose (position, heading) and of the gyro bias. */
+    start0 = { pos: 1, theta: 0.5, bias: 0.01 },
   ) {
-    this.x = { ...start };
-    this.P = [start0.pos ** 2, 0, 0, 0, start0.pos ** 2, 0, 0, 0, start0.theta ** 2];
+    this.s = [start.x, start.y, start.theta, 0];
+    this.P = new Array(16).fill(0);
+    this.P[I(0, 0)] = this.P[I(1, 1)] = start0.pos ** 2;
+    this.P[I(2, 2)] = start0.theta ** 2;
+    this.P[I(3, 3)] = (start0.bias ?? 0.01) ** 2;
     this.refresh();
+  }
+
+  /** Estimated pose. */
+  get x(): Pose {
+    return { x: this.s[0]!, y: this.s[1]!, theta: this.s[2]! };
+  }
+
+  /** Estimated gyro bias [rad/s]. */
+  get gyroBias(): number {
+    return this.s[3]!;
   }
 
   get headingInitialised(): boolean {
     return this.status.headingInit;
   }
 
-  /** Gyro bias estimated while the wheels stand still (zero-velocity update) [rad/s]. */
-  gyroBias = 0;
-  private still = 0;
-
   /**
-   * Odometry speed v [m/s] and gyro rate ω [rad/s] over dt. `wheelsStill` (no encoder counts on
-   * either wheel) lets the filter learn the gyro bias, and holds the heading while parked.
+   * Odometry speed v [m/s] and gyro rate [rad/s] over dt. `wheelsStill` (no encoder counts on
+   * either wheel) holds the heading and lets the filter measure the gyro bias.
    */
   predict(t: number, v: number, gyro: number, dt: number, wheelsStill = false): void {
-    let omega = gyro - this.gyroBias;
-    if (wheelsStill) {
-      this.still += dt;
-      // after a short settle, average the gyro: whatever it reads now is its bias
-      if (this.still > 0.3) this.gyroBias += Math.min(1, dt / 1.5) * (gyro - this.gyroBias);
-      omega = 0;
-    } else this.still = 0;
-    this.hist.push({ t: this.t, x: { ...this.x }, P: [...this.P] as M3, v, omega, dt });
+    if (wheelsStill) this.still += dt;
+    else this.still = 0;
+    // after a short settle a parked robot does not turn: the gyro reads its bias
+    const still = wheelsStill && this.still > 0.3;
+    this.hist.push({ t: this.t, s: [...this.s], P: [...this.P], v, gyro, dt, still });
     while (this.hist.length && this.hist[0]!.t < t - this.o.historyS) this.hist.shift();
-    this.step(v, omega, dt);
+    this.step(v, gyro, dt, still);
     this.t = t;
     this.headOdo += Math.abs(v) * dt;
   }
 
-  private step(v: number, omega: number, dt: number): void {
-    const { x, y, theta } = this.x;
+  private step(v: number, gyro: number, dt: number, still: boolean): void {
+    const [x, y, theta, b] = this.s as [number, number, number, number];
     const c = Math.cos(theta);
-    const s = Math.sin(theta);
-    this.x = { x: x + v * dt * c, y: y + v * dt * s, theta: wrapAngle(theta + omega * dt) };
-    // P ← F P Fᵀ + Q, F = [[1,0,−v dt s],[0,1,v dt c],[0,0,1]]
-    const a = -v * dt * s;
-    const b = v * dt * c;
+    const sn = Math.sin(theta);
+    const omega = still ? 0 : gyro - b;
+    this.s = [x + v * dt * c, y + v * dt * sn, wrapAngle(theta + omega * dt), b];
+    // F = I + [ ∂x/∂θ = −v dt sinθ, ∂y/∂θ = v dt cosθ, ∂θ/∂b = −dt (moving) ]
+    const F = [1, 0, -v * dt * sn, 0, 0, 1, v * dt * c, 0, 0, 0, 1, still ? 0 : -dt, 0, 0, 0, 1];
+    const step = (this.o.noise ?? 'step') === 'step';
+    const q = this.o.sigmaV ** 2 * (step ? dt * dt : dt);
+    const qt = still ? 0 : this.o.sigmaOmega ** 2 * (step ? dt * dt : dt);
+    const qb = (this.o.biasWalk ?? 2e-4) ** 2 * dt;
+    const P = mul(mul(F, this.P), transpose(F));
+    P[I(0, 0)] = P[I(0, 0)]! + q;
+    P[I(1, 1)] = P[I(1, 1)]! + q;
+    P[I(2, 2)] = P[I(2, 2)]! + qt;
+    P[I(3, 3)] = P[I(3, 3)]! + qb;
+    this.P = P;
+    if (still) this.zupt(gyro);
+  }
+
+  /** Zero-velocity update: z = gyro = b + noise. */
+  private zupt(gyro: number): void {
+    const R = (this.o.gyroNoise ?? 0.005) ** 2;
     const P = this.P;
-    const FP: M3 = [
-      P[0] + a * P[6], P[1] + a * P[7], P[2] + a * P[8],
-      P[3] + b * P[6], P[4] + b * P[7], P[5] + b * P[8],
-      P[6], P[7], P[8],
-    ];
-    // σ as noise densities (variance grows ∝ Δt, decision 23): with the spec's (σΔt)² the heading
-    // variance stops growing and the filter can no longer follow a slowly wandering gyro bias
-    const q = this.o.sigmaV ** 2 * dt;
-    const qt = this.o.sigmaOmega ** 2 * dt;
-    this.P = [
-      FP[0] + a * FP[2] + q, FP[1] + b * FP[2], FP[2],
-      FP[3] + a * FP[5], FP[4] + b * FP[5] + q, FP[5],
-      FP[6] + a * FP[8], FP[7] + b * FP[8], FP[8] + qt,
-    ];
+    const S = P[I(3, 3)]! + R;
+    const r = gyro - this.s[3]!;
+    const K = [0, 1, 2, 3].map((k) => P[I(k, 3)]! / S);
+    this.s = this.s.map((v, k) => v + K[k]! * r);
+    this.s[2] = wrapAngle(this.s[2]!);
+    const N = [...P];
+    for (let i = 0; i < 4; i++) for (let j = 0; j < 4; j++) N[I(i, j)] = P[I(i, j)]! - K[i]! * P[I(3, j)]!;
+    this.P = sym(N);
   }
 
   /**
@@ -126,9 +159,10 @@ export class PoseEKF {
     if (!this.initPos) {
       this.initPos = true;
       const ant = this.antennaWorld(this.x);
-      this.x = { ...this.x, x: this.x.x + z.x - ant.x, y: this.x.y + z.y - ant.y };
-      this.P[0] = this.P[4] = hAcc * hAcc;
-      this.P[1] = this.P[3] = this.P[2] = this.P[6] = this.P[5] = this.P[7] = 0;
+      this.s[0] = this.s[0]! + z.x - ant.x;
+      this.s[1] = this.s[1]! + z.y - ant.y;
+      for (const k of [0, 1]) for (let j = 0; j < 4; j++) this.P[I(k, j)] = this.P[I(j, k)] = 0;
+      this.P[I(0, 0)] = this.P[I(1, 1)] = hAcc * hAcc;
       this.hist = [];
       this.headStart = { ...z };
       this.headOdo = 0;
@@ -140,10 +174,8 @@ export class PoseEKF {
       const d = Math.hypot(z.x - this.headStart.x, z.y - this.headStart.y);
       if (d >= 2 && Math.abs(d - this.headOdo) < 0.15 * d && hAcc <= 0.05) {
         const th = Math.atan2(z.y - this.headStart.y, z.x - this.headStart.x);
-        if (Math.abs(wrapAngle(th - this.x.theta)) > 3 * Math.sqrt(this.P[8])) {
-          this.x = { ...this.x, theta: th };
-        }
-        this.P[8] = Math.min(this.P[8], 0.05 ** 2);
+        if (Math.abs(wrapAngle(th - this.s[2]!)) > 3 * Math.sqrt(this.P[I(2, 2)]!)) this.s[2] = th;
+        this.P[I(2, 2)] = Math.min(this.P[I(2, 2)]!, 0.05 ** 2);
         this.status.headingInit = true;
       } else if (d >= 2 || this.headOdo > d + 0.3) {
         this.headStart = { ...z }; // turned: start again
@@ -156,15 +188,15 @@ export class PoseEKF {
     if (k > 0) k--; // the last state at or before tMeas
     const redo = this.hist.slice(k);
     if (redo.length) {
-      this.x = { ...redo[0]!.x };
-      this.P = [...redo[0]!.P] as M3;
+      this.s = [...redo[0]!.s];
+      this.P = [...redo[0]!.P];
     }
     const ok = this.correct(z, hAcc);
     // predict again up to now, rebuilding the history
     this.hist.length = k;
-    for (const s of redo) {
-      this.hist.push({ ...s, x: { ...this.x }, P: [...this.P] as M3 });
-      this.step(s.v, s.omega, s.dt);
+    for (const r of redo) {
+      this.hist.push({ ...r, s: [...this.s], P: [...this.P] });
+      this.step(r.v, r.gyro, r.dt, r.still);
     }
     this.refresh();
     return ok;
@@ -178,69 +210,77 @@ export class PoseEKF {
 
   private correct(z: Vec2, hAcc: number): boolean {
     const P = this.P;
-    const { theta } = this.x;
+    const theta = this.s[2]!;
     const c = Math.cos(theta);
     const s = Math.sin(theta);
     const ax = this.o.antenna.x;
     const ay = this.o.antenna.y;
-    // H = [[1,0,h0],[0,1,h1]]: ∂antenna/∂θ
-    const h0 = -s * ax - c * ay;
-    const h1 = c * ax - s * ay;
+    // H = [[1,0,h0,0],[0,1,h1,0]]: ∂antenna/∂θ
+    const H = [
+      [1, 0, -s * ax - c * ay, 0],
+      [0, 1, c * ax - s * ay, 0],
+    ] as const;
     const h = this.antennaWorld(this.x);
-    const r0 = z.x - h.x;
-    const r1 = z.y - h.y;
-    // PHᵀ (3×2)
-    const PH = [
-      P[0] + P[2] * h0, P[1] + P[2] * h1,
-      P[3] + P[5] * h0, P[4] + P[5] * h1,
-      P[6] + P[8] * h0, P[7] + P[8] * h1,
-    ];
+    const r = [z.x - h.x, z.y - h.y] as const;
+    // PHᵀ (4×2)
+    const PH = [0, 1, 2, 3].map((i) => [0, 1].map((m) => H[m]!.reduce((acc, hv, j) => acc + P[I(i, j)]! * hv, 0)));
     const R = hAcc * hAcc;
-    const S00 = PH[0]! + h0 * PH[4]! + R;
-    const S01 = PH[1]! + h0 * PH[5]!;
-    const S10 = PH[2]! + h1 * PH[4]!;
-    const S11 = PH[3]! + h1 * PH[5]! + R;
-    const det = S00 * S11 - S01 * S10;
+    const S = [0, 1].map((m) => [0, 1].map((n) => H[m]!.reduce((acc, hv, j) => acc + hv * PH[j]![n]!, 0) + (m === n ? R : 0)));
+    const det = S[0]![0]! * S[1]![1]! - S[0]![1]! * S[1]![0]!;
     if (!(det > 0)) return false;
-    const i00 = S11 / det;
-    const i01 = -S01 / det;
-    const i10 = -S10 / det;
-    const i11 = S00 / det;
-    const d2 = r0 * (i00 * r0 + i01 * r1) + r1 * (i10 * r0 + i11 * r1);
-    this.status.innov = Math.hypot(r0, r1);
+    const Si = [
+      [S[1]![1]! / det, -S[0]![1]! / det],
+      [-S[1]![0]! / det, S[0]![0]! / det],
+    ];
+    const d2 = r[0] * (Si[0]![0]! * r[0] + Si[0]![1]! * r[1]) + r[1] * (Si[1]![0]! * r[0] + Si[1]![1]! * r[1]);
+    this.status.innov = Math.hypot(r[0], r[1]);
     this.status.d2 = d2;
     if (d2 > this.o.gate) {
       this.status.rejected++;
       return false;
     }
     this.status.accepted++;
-    // K = PHᵀ S⁻¹ (3×2)
-    const K = [0, 1, 2].map((r) => [PH[2 * r]! * i00 + PH[2 * r + 1]! * i10, PH[2 * r]! * i01 + PH[2 * r + 1]! * i11]) as [number, number][];
-    this.x = {
-      x: this.x.x + K[0]![0] * r0 + K[0]![1] * r1,
-      y: this.x.y + K[1]![0] * r0 + K[1]![1] * r1,
-      theta: wrapAngle(this.x.theta + K[2]![0] * r0 + K[2]![1] * r1),
-    };
-    // P ← (I − K H) P, H rows: [1,0,h0], [0,1,h1]
-    const KH = (r: number, col: number) => K[r]![0] * [1, 0, h0][col]! + K[r]![1] * [0, 1, h1][col]!;
-    const N: M3 = [0, 0, 0, 0, 0, 0, 0, 0, 0];
-    for (let r = 0; r < 3; r++)
-      for (let col = 0; col < 3; col++) {
-        let acc = P[r * 3 + col]!;
-        for (let m = 0; m < 3; m++) acc -= KH(r, m) * P[m * 3 + col]!;
-        N[r * 3 + col] = acc;
+    // K = PHᵀ S⁻¹ (4×2)
+    const K = PH.map((row) => [row[0]! * Si[0]![0]! + row[1]! * Si[1]![0]!, row[0]! * Si[0]![1]! + row[1]! * Si[1]![1]!]);
+    this.s = this.s.map((v, i) => v + K[i]![0]! * r[0] + K[i]![1]! * r[1]);
+    this.s[2] = wrapAngle(this.s[2]!);
+    // P ← (I − K H) P
+    const N = new Array(16).fill(0);
+    for (let i = 0; i < 4; i++)
+      for (let j = 0; j < 4; j++) {
+        let acc = P[I(i, j)]!;
+        for (let m = 0; m < 4; m++) acc -= (K[i]![0]! * H[0][m]! + K[i]![1]! * H[1][m]!) * P[I(m, j)]!;
+        N[I(i, j)] = acc;
       }
-    // keep it symmetric
-    N[1] = N[3] = (N[1] + N[3]) / 2;
-    N[2] = N[6] = (N[2] + N[6]) / 2;
-    N[5] = N[7] = (N[5] + N[7]) / 2;
-    this.P = N;
+    this.P = sym(N);
     return true;
   }
 
   private refresh(): void {
-    this.status.sigmaX = Math.sqrt(Math.max(0, this.P[0]));
-    this.status.sigmaY = Math.sqrt(Math.max(0, this.P[4]));
-    this.status.sigmaTheta = Math.sqrt(Math.max(0, this.P[8]));
+    this.status.sigmaX = Math.sqrt(Math.max(0, this.P[I(0, 0)]!));
+    this.status.sigmaY = Math.sqrt(Math.max(0, this.P[I(1, 1)]!));
+    this.status.sigmaTheta = Math.sqrt(Math.max(0, this.P[I(2, 2)]!));
   }
+}
+
+function mul(A: M4, B: M4): M4 {
+  const C = new Array(16).fill(0);
+  for (let i = 0; i < 4; i++)
+    for (let j = 0; j < 4; j++) {
+      let acc = 0;
+      for (let k = 0; k < 4; k++) acc += A[I(i, k)]! * B[I(k, j)]!;
+      C[I(i, j)] = acc;
+    }
+  return C;
+}
+
+function transpose(A: M4): M4 {
+  return A.map((_, k) => A[I(k % 4, Math.floor(k / 4))]!);
+}
+
+function sym(A: M4): M4 {
+  const B = [...A];
+  for (let i = 0; i < 4; i++)
+    for (let j = i + 1; j < 4; j++) B[I(i, j)] = B[I(j, i)] = (A[I(i, j)]! + A[I(j, i)]!) / 2;
+  return B;
 }
