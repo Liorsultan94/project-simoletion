@@ -323,7 +323,10 @@ describe('paint (spec ch. 6, M4)', () => {
     const q = nozzleFlow(base, 2.76);
     expect(sim.paint.emittedM3).toBeGreaterThan(q * 1.2);
     expect(sim.paint.emittedM3).toBeLessThan(q * 2.05);
-    expect(sim.raster.at(sim.truth.x, sim.truth.y)).toBeGreaterThan(1);
+    // the dot lies under the true nozzle (nominal offset + the sim's error, decision 61)
+    const e = base.sim.nozzleErr;
+    const th = sim.truth.theta;
+    expect(sim.raster.at(sim.truth.x + Math.cos(th) * e.x - Math.sin(th) * e.y, sim.truth.y + Math.sin(th) * e.x + Math.cos(th) * e.y)).toBeGreaterThan(1);
   });
 
   it('an empty tank raises fault.tank_empty and stops spraying', () => {

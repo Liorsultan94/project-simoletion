@@ -1,8 +1,17 @@
 {
   "files": [],
   "references": [
-    { "path": "packages/core" },
-    { "path": "packages/sim" },
-    { "path": "packages/app" }
+    {
+      "path": "packages/core"
+    },
+    {
+      "path": "packages/sim"
+    },
+    {
+      "path": "packages/app"
+    },
+    {
+      "path": "packages/server"
+    }
   ]
 }

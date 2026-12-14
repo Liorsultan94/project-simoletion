@@ -11,6 +11,8 @@ const r1 = (x: number) => Math.round(x * 10) / 10;
 export function StatusBar() {
   const tel = useApp((s) => s.telemetry);
   const kind = useApp((s) => s.transport.kind);
+  const link = useApp((s) => s.link);
+  const linkBad = kind === 'robot' && link.status !== 'open';
   const estop = useApp((s) => s.estopLatched);
   const tpl = useApp((s) => s.fieldTemplate);
   const field = useActiveField();
@@ -61,9 +63,10 @@ export function StatusBar() {
           </span>
         )}
 
-        <span className={`chip ${kind === 'none' ? '' : 'ok'}`} data-testid="chip-link" data-kind={kind}>
+        <span className={`chip ${kind === 'none' ? '' : linkBad ? 'warn' : 'ok'}`} data-testid="chip-link" data-kind={kind} data-status={kind === 'robot' ? link.status : undefined}>
           <span className="dot" />
           {tk(`status.link.${kind}`)}
+          {kind === 'robot' && (linkBad ? <> · {tk(`status.link.${link.status}`)}</> : link.latencyMs !== null && <span className="num">{Math.round(link.latencyMs)} ms</span>)}
         </span>
       </div>
 

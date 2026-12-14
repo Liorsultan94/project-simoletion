@@ -83,6 +83,8 @@
     "timeScale": 1,
     "calibErrorR": 0.005,
     "calibErrorB": 0.005,
+    "calibErrorH": 0.06,
+    "nozzleErr": { "x": 0.01, "y": 0.006 },
     "rtkFixAfterS": 5,
     "site": { "x": -4, "y": -3, "heading": 0.04, "length": 48, "width": 27, "edgeNoiseM": 0.02 }
   },

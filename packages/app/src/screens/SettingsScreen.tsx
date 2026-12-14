@@ -1,10 +1,10 @@
 import { useMemo, useRef, useState } from 'react';
-import { derive } from '@fm/core';
+import { derive, SCENARIOS } from '@fm/core';
 import { defaultConfig, useApp } from '../store';
 import { TOUR_KEY } from '../components/Coach';
 import { t, tk } from '../i18n';
 import { Icon, type IconName } from '../components/Icon';
-import { Soon } from '../components/Soon';
+import { CalibCard } from '../components/CalibCard';
 import { setThemePref, themePref, type ThemePref } from '../ui/theme';
 import { alert, alertSettings, saveAlertSettings, type AlertSettings } from '../ui/alerts';
 import { SERVICE, used, type ServiceId } from '../store/maint';
@@ -153,9 +153,11 @@ export function SettingsScreen() {
 
       <div className="set-grid">
         <div className="set-col">
+          <LinkCard />
           <ThemeCard />
           <AlertsCard />
           <MaintCard />
+          <CalibCard />
 
           <section className="ios-group">
             <h2 className="ios-head">{t('settings.group.tools')}</h2>
@@ -182,14 +184,6 @@ export function SettingsScreen() {
                 >
                   {t('tour.again')}
                 </button>
-              </div>
-              <div className="ios-row dim">
-                <Tile icon="ruler" />
-                <div className="ios-body">
-                  <b>{t('settings.calib')}</b>
-                  <small>{t('settings.calib.hint')}</small>
-                </div>
-                <Soon m="M8" />
               </div>
             </div>
           </section>
@@ -486,5 +480,99 @@ function MaintCard() {
         )}
       </div>
     </section>
+  );
+}
+
+/** Simulation or a robot (decision 60): the robot is reached over WebSocket at an address. */
+function LinkCard() {
+  const kind = useApp((s) => s.transport.kind);
+  const link = useApp((s) => s.link);
+  const saved = useApp((s) => s.linkUrl);
+  const [url, setUrl] = useState(saved);
+  const robot = kind === 'robot';
+  const valid = /^wss?:\/\/[^\s/]+/.test(url.trim());
+  return (
+    <section className="ios-group" data-testid="link-card">
+      <h2 className="ios-head">{t('link.title')}</h2>
+      <div className="ios-list">
+        <div className="ios-row wrap">
+          <Tile icon="satellite" />
+          <div className="ios-body">
+            <b>{t('link.to')}</b>
+            <small>
+              {robot
+                ? link.status === 'open'
+                  ? t('link.open', { ms: link.latencyMs === null ? '—' : Math.round(link.latencyMs) })
+                  : tk(`status.link.${link.status}`)
+                : t('link.simHint')}
+            </small>
+          </div>
+          <div className="seg" role="radiogroup" aria-label={t('link.to')}>
+            <button type="button" role="radio" aria-checked={!robot} data-testid="link-sim" onClick={() => !robot || useApp.getState().connectSim()}>
+              {t('status.link.sim')}
+            </button>
+            <button type="button" role="radio" aria-checked={robot} data-testid="link-robot" onClick={() => robot || (valid && useApp.getState().connectRobot(url.trim()))}>
+              {t('status.link.robot')}
+            </button>
+          </div>
+        </div>
+        <form
+          className="ios-row"
+          onSubmit={(e) => {
+            e.preventDefault();
+            if (valid) useApp.getState().connectRobot(url.trim());
+          }}
+        >
+          <div className="link-url">
+            <input
+              value={url}
+              onChange={(e) => setUrl(e.target.value)}
+              aria-label={t('link.url')}
+              placeholder="ws://robot.local:8080"
+              spellCheck={false}
+              autoComplete="off"
+              data-testid="link-url"
+            />
+            <button type="submit" className="btn sm" disabled={!valid} data-testid="link-connect">
+              {t('link.connect')}
+            </button>
+          </div>
+        </form>
+        {!robot && <ScenarioRow />}
+      </div>
+    </section>
+  );
+}
+
+/** Ready-made scenarios (spec ch. 16, decision 62): simulator only, one pick and a button. */
+function ScenarioRow() {
+  const [id, setId] = useState(SCENARIOS[0]!.id);
+  const busy = useApp((s) => !['IDLE', 'DONE', 'FAULT', 'BOOT', 'PLANNED'].includes(s.telemetry?.state ?? 'IDLE'));
+  return (
+    <div className="ios-row wrap scenario-row">
+      <Tile icon="play" />
+      <div className="ios-body">
+        <b>{t('scenario.title')}</b>
+        <small>{tk(`scenario.expect.${id}`)}</small>
+      </div>
+      <div className="link-url">
+        <select value={id} onChange={(e) => setId(e.target.value)} aria-label={t('scenario.title')} data-testid="scenario-pick">
+          {SCENARIOS.map((sc) => (
+            <option key={sc.id} value={sc.id}>
+              {tk(`scenario.name.${sc.id}`)}
+            </option>
+          ))}
+        </select>
+        <button
+          type="button"
+          className="btn sm"
+          disabled={busy}
+          onClick={() => useApp.getState().runScenario(SCENARIOS.find((sc) => sc.id === id)!)}
+          data-testid="scenario-run"
+        >
+          {t('scenario.run')}
+        </button>
+      </div>
+    </div>
   );
 }

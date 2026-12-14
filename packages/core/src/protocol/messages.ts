@@ -4,6 +4,7 @@ import type { Config, DeepPartial } from '../config/schema.js';
 import type { RobotState } from './version.js';
 import type { SiteRect } from '../control/scan.js';
 import type { Vec2 } from '../math/vec2.js';
+import type { Scenario } from '../scenarios.js';
 
 /** Spec ch. 14. Every message is wrapped as { v: 1, type, t, seq, ...payload }; t = seconds since run start. */
 export interface Envelope {
@@ -27,6 +28,8 @@ export const FAULT_IDS: readonly FaultId[] = [
 export type Command =
   | { type: 'hello'; client: string; protocol: 1 }
   | { type: 'heartbeat' }
+  /** Round-trip check: the robot answers at once with `pong` and the same id (decision 60). */
+  | { type: 'ping'; id: number }
   | { type: 'teleop'; v: number; omega: number }
   | { type: 'origin.set'; point: 'A' | 'B'; /** SIMULATION ONLY: quick set-up at a world point. */ at?: { x: number; y: number } }
   | { type: 'field.load'; template: FieldTemplateId; params: Record<string, number> }
@@ -53,12 +56,15 @@ export type Command =
    */
   | { type: 'paint.refill'; liters?: number }
   | { type: 'config.set'; patch: DeepPartial<Config> }
-  | { type: 'calib.start'; kind: 'wheelRadius' | 'trackWidth' | 'nozzleOffset' }
+  | { type: 'calib.start'; kind: 'wheelRadius' | 'trackWidth' | 'nozzleOffset' | 'lineWidth' }
+  | { type: 'calib.cancel' }
   // simulation only (ignored by the real robot)
   | { type: 'sim.control'; action: 'play' | 'pause' | 'step' | 'reset'; timeScale?: number; seed?: number }
   | { type: 'sim.fault'; fault: FaultId; on: boolean; params?: Record<string, number> }
   /** Put an obstacle 2 m in front of the robot, or take them all away (decision 56). */
-  | { type: 'sim.obstacle'; action: 'ahead' | 'clear' };
+  | { type: 'sim.obstacle'; action: 'ahead' | 'clear' }
+  /** Restart the simulator on a ready-made scenario (spec ch. 16, decision 62). */
+  | { type: 'sim.scenario'; scenario: Scenario };
 
 export type GnssFix = 0 | 1 | 2; // NONE, FLOAT, FIXED
 
@@ -110,6 +116,8 @@ export interface Telemetry {
   truth?: { x: number; y: number; theta: number; /** simulated obstacles (world), for drawing */ obstacles?: { x: number; y: number; r: number }[] };
   /** Drive motors (decision 58): winding temperature from the thermal model [°C], torque [N·m], and whether they are stopped to cool down. */
   motor?: { tempL: number; tempR: number; torqueL: number; torqueR: number; cooling: boolean };
+  /** A calibration run (spec ch. 17, decision 61): which, its step and 0..1. */
+  calib?: { kind: string; phase: string; progress: number };
   /** Front distance sensor: distance to the nearest thing in its cone [m]; absent when nothing is seen (decision 56). */
   range?: number;
 }
@@ -153,5 +161,12 @@ export interface ScanMsg {
   site: SiteRect | null;
 }
 
-export type RobotMessage = Telemetry | EventMsg | PaintTiles | PlanMsg | ScanMsg;
+/** Answer to `ping` (decision 60). */
+export interface PongMsg {
+  type: 'pong';
+  t: number;
+  id: number;
+}
+
+export type RobotMessage = Telemetry | EventMsg | PaintTiles | PlanMsg | ScanMsg | PongMsg;
 export type RobotMessageType = RobotMessage['type'];

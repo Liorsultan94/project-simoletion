@@ -111,6 +111,9 @@ export const configSchema = z.object({
     timeScale: z.number().min(0.25).max(20),
     calibErrorR: z.number(),
     calibErrorB: z.number(),
+    /** True nozzle height = h·(1+calibErrorH), true nozzle offset = nominal + nozzleErr (decision 61). */
+    calibErrorH: z.number(),
+    nozzleErr: z.object({ x: z.number(), y: z.number() }),
     rtkFixAfterS: nonneg,
     /** Hidden grass area the robot has to find (truth, decision 30): corner, heading, size. */
     site: z.object({ x: z.number(), y: z.number(), heading: z.number(), length: pos, width: pos, edgeNoiseM: nonneg }),

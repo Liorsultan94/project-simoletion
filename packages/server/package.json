@@ -1,0 +1,19 @@
+{
+  "name": "@fm/server",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Mock robot: runs the simulator behind the robot's WebSocket protocol (spec ch. 14, M8)",
+  "scripts": {
+    "start": "tsx src/main.ts"
+  },
+  "dependencies": {
+    "@fm/core": "workspace:*",
+    "@fm/sim": "workspace:*",
+    "ws": "^8.18.0"
+  },
+  "devDependencies": {
+    "@types/ws": "^8.5.13",
+    "tsx": "^4.19.2"
+  }
+}

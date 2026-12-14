@@ -10,7 +10,7 @@ import '@fontsource/ibm-plex-sans-hebrew/latin-600.css';
 import '@fontsource/ibm-plex-sans-hebrew/latin-700.css';
 import './styles.css';
 import { App } from './App';
-import { useApp } from './store';
+import { loadLink, useApp } from './store';
 import { initTheme } from './ui/theme';
 import { unlockAudioOnTap } from './ui/alerts';
 
@@ -30,7 +30,11 @@ try {
 } catch {
   /* storage unavailable */
 }
-if (link !== 'none') useApp.getState().connectSim();
+if (link !== 'none') {
+  const l = loadLink();
+  if (l.kind === 'robot') useApp.getState().connectRobot(l.url);
+  else useApp.getState().connectSim();
+}
 
 // Save the app for use with no network (built app only; a page that may not register one simply skips it).
 if (import.meta.env.PROD && 'serviceWorker' in navigator) {

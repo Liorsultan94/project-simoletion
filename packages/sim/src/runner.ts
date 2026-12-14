@@ -1,4 +1,4 @@
-import { applyConfigPatch, type Command, type Config, type Envelope, type Pose, type RobotMessage } from '@fm/core';
+import { applyConfigPatch, type Command, type Config, type DeepPartial, type Envelope, type Pose, type RobotMessage } from '@fm/core';
 import { Simulator } from './simulator.js';
 
 export type Stamped = RobotMessage & Envelope;
@@ -81,6 +81,27 @@ export class SimRunner {
         this.sim.handle(cmd);
         return;
       }
+      case 'sim.scenario': {
+        // a fresh simulator with the scenario's seed and settings, then the scenario itself
+        const sc = cmd.scenario;
+        this.seed = sc.seed;
+        let config = this.config;
+        try {
+          if (sc.config) config = applyConfigPatch(this.config, sc.config as DeepPartial<Config>);
+        } catch {
+          /* bad patch: play it on the current settings */
+        }
+        this.sim = new Simulator({ config, seed: sc.seed, start: this.opts.start });
+        this.acc = 0;
+        this.playing = true;
+        this.out(this.sim.paintTiles(true)!);
+        this.sim.handle(cmd);
+        this.flush(true);
+        return;
+      }
+      case 'ping':
+        this.out({ type: 'pong', t: this.sim.t, id: cmd.id });
+        return;
       case 'teleop':
         this.lastTeleopWall = now;
         this.sim.handle(cmd);
@@ -89,6 +110,16 @@ export class SimRunner {
         this.sim.handle(cmd);
         this.flush(true);
     }
+  }
+
+  /**
+   * A client joined (or came back) after the run started: send it the whole state, i.e. plan, scan,
+   * all paint tiles and fresh telemetry (decision 60).
+   */
+  resync(): void {
+    this.sim.markResync();
+    this.out(this.sim.paintTiles(true)!);
+    this.flush(true);
   }
 
   /** Call often (≈ every 10–20 ms). */

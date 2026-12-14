@@ -1,6 +1,6 @@
 import {
   applyConfigPatch, bodyToWorld, buildCustomField, buildField, enuToLatLon, fieldFrameFromAB, MissionExecutor,
-  mulberry32, planMission, PoseEKF, worldToField, wrapAngle, ScanExecutor, frameInSite, stepWinding, derateNext,
+  mulberry32, planMission, PoseEKF, worldToField, wrapAngle, ScanExecutor, frameInSite, stepWinding, derateNext, CalibRoutine, FIELD_DEFAULTS, type Scenario,
   type FieldDef, type MissionPlan, type ScanMsg, type SiteRect,
   type Command, type Config, type EventMsg, type FieldFrame, type GnssFix, type Pose, type Rng,
   type FaultId, type PaintTiles, type PlanMsg, type RobotState, type Telemetry, type Vec2,
@@ -87,6 +87,23 @@ export class Simulator {
   truth: Pose;
   private readonly Rtrue: number;
   private readonly btrue: number;
+  /** True nozzle offset and height (calibration error, decision 61). */
+  private readonly nozzleTrue: Vec2;
+  private readonly hTrue: number;
+  /** A calibration run (spec ch. 17), and where its dots landed (sim tape measure). */
+  private calib: CalibRoutine | null = null;
+  private calibDots: Vec2[] = [];
+  /** A ready-made scenario being played (spec ch. 16, decision 62). */
+  private director: {
+    sc: Scenario;
+    phase: 'boot' | 'wait' | 'run' | 'end';
+    t0: number;
+    pending: Scenario['faults'];
+    offs: { t: number; fault: FaultId }[];
+    seen: Set<string>;
+  } | null = null;
+  /** wheel_slip fault: the wheel turns but the ground moves only (1 − s) as far (truth). */
+  private slipFault: PerWheel = { L: 0, R: 0 };
   /** Driver state: wheel surface speeds with the nominal radius [m/s]. */
   private vWheel: PerWheel = { L: 0, R: 0 };
   private slip: PerWheel = { L: 0, R: 0 };
@@ -206,10 +223,13 @@ export class Simulator {
     this.prevTruthTheta = start.theta;
     this.Rtrue = init.config.robot.wheelRadius * (1 + init.config.sim.calibErrorR);
     this.btrue = init.config.robot.trackWidth * (1 + init.config.sim.calibErrorB);
+    const ne = init.config.sim.nozzleErr;
+    this.nozzleTrue = { x: init.config.robot.nozzleOffset.x + ne.x, y: init.config.robot.nozzleOffset.y + ne.y };
+    this.hTrue = init.config.paint.nozzleHeight * (1 + init.config.sim.calibErrorH);
     this.paint = new PaintHardware(() => this.config);
     this.raster = new PaintRaster(init.config.paint.rasterCellM);
     this.tankEst = init.config.paint.initialL;
-    this.prevNozzleF = worldToField(this.frame, bodyToWorld(this.truth, init.config.robot.nozzleOffset));
+    this.prevNozzleF = worldToField(this.frame, bodyToWorld(this.truth, this.nozzleTrue));
     this.voltMeas = ocvFromSoc(init.config, this.soc);
     this.motorTemp = { L: this.config.motor.ambientC, R: this.config.motor.ambientC };
   }
@@ -219,6 +239,7 @@ export class Simulator {
     switch (cmd.type) {
       case 'teleop': {
         if (this.state !== 'IDLE') return;
+        if (this.calib && (cmd.v !== 0 || cmd.omega !== 0)) this.stopCalib('teleop');
         const L = this.config.limits;
         this.teleop = {
           v: clamp(finite(cmd.v), -L.vManualMax, L.vManualMax),
@@ -233,6 +254,7 @@ export class Simulator {
           this.scan = null;
           this.scanDirty = true;
         }
+        this.stopCalib('estop');
         this.state = 'ESTOP';
         this.teleop = { v: 0, omega: 0 };
         this.shaped = { v: 0, omega: 0 };
@@ -469,14 +491,53 @@ export class Simulator {
           if (cmd.fault === 'rtk_jump') this.gnssJump = cmd.params?.m ?? 0.5;
           if (cmd.fault === 'imu_bias') this.gyroBias += cmd.params?.b ?? 0.02;
           if (cmd.fault === 'heavy_grass') this.heavyK = cmd.params?.k ?? 4;
+          if (cmd.fault === 'wheel_slip') this.slipFault = (cmd.params?.wheel ?? 0) >= 1 ? { L: 0, R: cmd.params?.slip ?? 0.5 } : { L: cmd.params?.slip ?? 0.5, R: 0 };
         } else {
           this.injected.delete(cmd.fault);
           if (cmd.fault === 'nozzle_clog') this.paint.kclog = 1;
+          if (cmd.fault === 'wheel_slip') this.slipFault = { L: 0, R: 0 };
         }
         this.emit('info', `sim.fault.${cmd.on ? 'on' : 'off'}`, `Fault ${cmd.fault} ${cmd.on ? 'on' : 'off'}`, { fault: cmd.fault });
         return;
+      case 'calib.start': {
+        if (this.state !== 'IDLE' || this.cooling || this.calib) return this.emit('warn', 'calib.busy', 'Calibration needs the robot idle');
+        if (cmd.kind === 'wheelRadius' && !this.rtkOk()) return this.emit('warn', 'calib.no_rtk', 'Wait for RTK FIXED');
+        const c = this.config;
+        this.calib = new CalibRoutine(cmd.kind, {
+          wheelRadius: c.robot.wheelRadius, trackWidth: c.robot.trackWidth,
+          paintV: Math.min(paintSpeed(c), c.limits.vTransitMax), dotS: c.paint.dotTimeS,
+          omega: Math.min(0.8, c.limits.omegaMax),
+        });
+        this.calibDots = [];
+        this.teleop = { v: 0, omega: 0 };
+        this.sprayArmed = false;
+        this.emit('info', 'calib.started', 'Calibration started', { kind: cmd.kind });
+        return;
+      }
+      case 'sim.scenario': {
+        const sc = cmd.scenario;
+        if (this.state !== 'IDLE' && this.state !== 'BOOT') return;
+        // the grass area counts as surveyed before: the true area, as a finished scan gives it
+        this.site = this.trueSite();
+        this.frameFromSite = true;
+        this.scanDirty = true;
+        if ('template' in sc.field) this.handle({ type: 'field.load', template: sc.field.template, params: sc.field.params ?? FIELD_DEFAULTS[sc.field.template] });
+        else {
+          // a single line or circle is laid out from where the robot stands: A 1 m ahead, AB along its heading
+          this.handle({ type: 'field.import', format: 'json', data: JSON.stringify(sc.field.custom) });
+          this.frameFromSite = false;
+          this.frame = { A: bodyToWorld(this.truth, { x: 1, y: 0 }), alpha: this.truth.theta };
+          this.originSet = true;
+        }
+        this.placeFieldInSite();
+        this.director = { sc, phase: 'boot', t0: 0, pending: [...sc.faults], offs: [], seen: new Set() };
+        this.emit('info', 'scenario.loaded', `Scenario ${sc.id}`, { id: sc.id });
+        return;
+      }
+      case 'calib.cancel':
+        this.stopCalib('cancel');
+        return;
       default:
-        // calibration arrives in a later milestone
         return;
     }
   }
@@ -489,6 +550,123 @@ export class Simulator {
   private batteryWarned = false;
   /** Why the robot is in FAULT (event code), or null. */
   faultCode: string | null = null;
+
+  /** The true grass area as a finished scan reports it (simulation: the scenario skips the scan). */
+  private trueSite(): SiteRect {
+    const s = this.config.sim.site;
+    const c = Math.cos(s.heading);
+    const n = Math.sin(s.heading);
+    const p0 = { x: s.x, y: s.y };
+    const p1 = { x: s.x + s.length * c, y: s.y + s.length * n };
+    return {
+      corners: [p0, p1, { x: p1.x - s.width * n, y: p1.y + s.width * c }, { x: s.x - s.width * n, y: s.y + s.width * c }],
+      length: s.length, width: s.width, alpha: s.heading,
+    };
+  }
+
+  /**
+   * Play the scenario: plan and start once RTK is FIXED, inject its faults on time (from the start
+   * of marking), and report how the run ended against the ch. 12 response it expects.
+   */
+  private directorStep(): void {
+    const d = this.director;
+    if (!d) return;
+    if (d.phase === 'boot') {
+      if (this.state === 'IDLE' && this.rtkOk()) {
+        this.handle({ type: 'mission.plan' });
+        this.handle({ type: 'mission.start' });
+        d.phase = 'wait';
+      }
+      return;
+    }
+    if (d.phase === 'wait') {
+      if (this.state === 'MARKING') {
+        d.t0 = this.t;
+        d.phase = 'run';
+      } else if (this.state !== 'READY') this.endScenario(d);
+      return;
+    }
+    for (const f of [...d.pending]) {
+      if (this.t < d.t0 + f.at || (f.sub && this.exec?.sub !== f.sub)) continue;
+      d.pending.splice(d.pending.indexOf(f), 1);
+      const fault = f.fault as FaultId;
+      this.handle({ type: 'sim.fault', fault, on: true, ...(f.params ? { params: f.params } : {}) });
+      if (f.forS) d.offs.push({ t: this.t + f.forS, fault });
+    }
+    for (const o of [...d.offs]) {
+      if (this.t < o.t) continue;
+      d.offs.splice(d.offs.indexOf(o), 1);
+      this.handle({ type: 'sim.fault', fault: o.fault, on: false });
+    }
+    if (d.phase === 'run' && ['DONE', 'FAULT', 'ESTOP'].includes(this.state)) this.endScenario(d);
+    if (d.phase === 'end' && d.offs.length === 0) this.director = null;
+  }
+
+  private endScenario(d: NonNullable<Simulator['director']>): void {
+    d.phase = 'end';
+    d.pending = [];
+    const e = d.sc.expect;
+    const ok = this.state === e.state && (!e.event || d.seen.has(e.event));
+    this.emit(ok ? 'info' : 'warn', 'scenario.done', `Scenario ${d.sc.id}: ${this.state}`, { id: d.sc.id, state: this.state, expect: e.state, ok });
+  }
+
+  /** Stop a calibration run: wheels and valve, then say why. */
+  private stopCalib(reason: string): void {
+    if (!this.calib) return;
+    const kind = this.calib.kind;
+    this.calib = null;
+    this.paint.setValve(false, this.t);
+    this.emit('warn', 'calib.failed', 'Calibration stopped', { kind, reason });
+  }
+
+  /** Calibration at the control rate (IDLE): drive as the routine says, report when done. */
+  private calibStep(dtc: number): void {
+    const cal = this.calib!;
+    const c = this.config;
+    const before = cal.phase;
+    const act = cal.step(dtc, this.pressureMeas >= 0.8 * c.pump.setPressureBar);
+    if (act.v > 0 && this.range !== null && this.range < c.safety.obstacleStopM) return this.stopCalib('obstacle');
+    if (act.pump) this.paint.pumpOn = true;
+    this.paint.setValve(act.valve, this.t);
+    // sim tape measure: where each dot landed (truth, for the person's measurement only)
+    if (before === 'dot1' && cal.phase !== 'dot1') this.calibDots.push(bodyToWorld(this.truth, this.nozzleTrue));
+    if (before === 'dot2' && cal.phase !== 'dot2') this.calibDots.push(bodyToWorld(this.truth, this.nozzleTrue));
+    this.shaped = {
+      v: rampTo(this.shaped.v, act.v, c.limits.aMax * dtc),
+      omega: rampTo(this.shaped.omega, act.omega, c.limits.alphaMax * dtc),
+    };
+    const w = wheelsFromTwist(this.shaped.v, this.shaped.omega, c.robot.trackWidth);
+    this.wheelCmd = { L: w.vL, R: w.vR };
+    if (cal.phase === 'failed') {
+      const reason = cal.error ?? 'failed';
+      this.calib = cal; // stopCalib clears it and reports
+      this.stopCalib(reason);
+    } else if (cal.phase === 'done' && cal.result) {
+      this.calib = null;
+      this.paint.setValve(false, this.t);
+      this.emit('info', 'calib.done', 'Calibration done', { ...cal.result, sim: this.calibMeasure(cal.kind) });
+    }
+  }
+
+  /**
+   * SIMULATION ONLY: what a person would measure with a tape — the nozzle offset from the two dots
+   * (half their gap, in the robot frame at the first dot) or the painted line width.
+   */
+  private calibMeasure(kind: string): Record<string, number> | undefined {
+    if (kind === 'lineWidth') return { width: this.trueWidth() };
+    if (kind !== 'nozzleOffset' || this.calibDots.length < 2) return undefined;
+    const [d1, d2] = this.calibDots as [Vec2, Vec2];
+    // the robot turned half a turn from its heading at the first dot
+    const th = this.truth.theta - Math.PI;
+    const dx = (d1.x - d2.x) / 2;
+    const dy = (d1.y - d2.y) / 2;
+    return { x: Math.cos(th) * dx + Math.sin(th) * dy, y: -Math.sin(th) * dx + Math.cos(th) * dy };
+  }
+
+  /** Width of the painted line from the true nozzle height. */
+  private trueWidth(): number {
+    return 2 * this.hTrue * Math.tan(((this.config.paint.fanAngleDeg / 2) * Math.PI) / 180);
+  }
 
   private enterFault(code: string, message: string, cutNow = false): void {
     if (this.state === 'FAULT' || this.state === 'ESTOP') return;
@@ -559,6 +737,7 @@ export class Simulator {
 
   /** The link watchdog (spec ch. 12) expired: in manual driving the robot stops. */
   watchdogTrip(): void {
+    this.stopCalib('watchdog');
     if (this.state === 'SCANNING') {
       this.stopScan('watchdog', 'No message from the app — scan stopped', 'warn');
       return;
@@ -650,16 +829,16 @@ export class Simulator {
 
     // truth kinematics with the true radius and track width (calibration error)
     const kR = this.Rtrue / c.robot.wheelRadius;
-    const gL = this.vWheel.L * kR * (1 + this.slip.L);
-    const gR = this.vWheel.R * kR * (1 + this.slip.R);
+    const gL = this.vWheel.L * kR * (1 + this.slip.L) * (1 - this.slipFault.L);
+    const gR = this.vWheel.R * kR * (1 + this.slip.R) * (1 - this.slipFault.R);
     const tw = twistFromWheels(gL, gR, this.btrue);
     this.truth = rk4Pose(this.truth, this.prevTwist.v, this.prevTwist.omega, tw.v, tw.omega, dt);
     this.prevTwist = tw;
 
     // paint: flow through the nozzle, laid on the grid along the nozzle's true path
     const vol = this.paint.step(this.t, dt);
-    const nozzleF = worldToField(this.frame, bodyToWorld(this.truth, c.robot.nozzleOffset));
-    if (vol > 0) this.raster.stamp(this.prevNozzleF, nozzleF, lineWidth(c), vol, this.truth.theta - this.frame.alpha);
+    const nozzleF = worldToField(this.frame, bodyToWorld(this.truth, this.nozzleTrue));
+    if (vol > 0) this.raster.stamp(this.prevNozzleF, nozzleF, this.trueWidth(), vol, this.truth.theta - this.frame.alpha);
     if (this.paint.valveOpen && this.state === 'MARKING' && this.exec) this.metrics.sample(nozzleF, this.exec.paintPath(), dt, this.exec.index);
     this.prevNozzleF = nozzleF;
 
@@ -822,6 +1001,7 @@ export class Simulator {
   private controlStep(dtc: number): void {
     const c = this.config;
     this.safetyStep();
+    this.directorStep();
     // the robot's own tank level: flow model over the valve-open time (decision 19)
     if (this.paint.valveCmd) this.tankEst = Math.max(0, this.tankEst - nozzleFlow(c, this.pressureMeas) * dtc * 1000);
     if (this.state === 'MARKING' && this.tankEst < 0.1) {
@@ -897,6 +1077,8 @@ export class Simulator {
     if (this.state === 'PAUSED' || this.state === 'READY' || this.state === 'PLANNED' || this.state === 'DONE' || this.state === 'FAULT') {
       this.paint.setValve(false, this.t);
     }
+    if (this.calib && (this.state !== 'IDLE' || this.cooling)) this.stopCalib(this.cooling ? 'cooling' : 'state');
+    if (this.calib) return this.calibStep(dtc);
     let target = this.state === 'IDLE' ? this.teleop : { v: 0, omega: 0 };
     // manual driving: no driving forward into something the sensor sees
     if (target.v > 0 && this.range !== null && this.range < c.safety.obstacleStopM) target = { v: 0, omega: target.omega };
@@ -974,6 +1156,7 @@ export class Simulator {
     this.gyroBias += c.imu.biasWalk * Math.sqrt(dte) * this.rng.normal();
     const gyro = trueRate + this.gyroBias + c.imu.gyroNoise * this.rng.normal();
     this.ekf.predict(this.t, tw.v, gyro, dte, ds.L === 0 && ds.R === 0);
+    this.calib?.odom(ds.L, ds.R, gyro, dte);
     // GNSS fixes that have come out of the receiver by now
     while (this.gnssQueue.length && this.gnssQueue[0]!.due <= this.t) {
       const m = this.gnssQueue.shift()!;
@@ -1000,6 +1183,7 @@ export class Simulator {
       ? { fix, x: 0, y: 0, numSV: 4 }
       : { fix, x: ant.x + nx * sigma + this.gnssJump, y: ant.y + ny * sigma, numSV: fix === 2 ? 19 : 12 };
     this.gnssJump = 0; // a jump is one bad fix
+    this.calib?.fix(fix, this.gnss.x, this.gnss.y);
     if (fix > 0) this.gnssQueue.push({ due: this.t + c.gnss.latencyS, tMeas: this.t, x: this.gnss.x, y: this.gnss.y, hAcc: sigma });
     this.voltMeas = ocvFromSoc(c, this.soc) + nv * VOLT_NOISE;
     this.pressureMeas = Math.max(0, this.paint.pressureBar + this.rng.normal() * PRESSURE_NOISE);
@@ -1072,7 +1256,8 @@ export class Simulator {
       type: 'telemetry',
       t: this.t,
       state: this.state,
-      subState: this.state === 'MARKING' && this.exec ? this.exec.sub : undefined,
+      subState: this.state === 'MARKING' && this.exec ? this.exec.sub : this.calib ? `calib.${this.calib.phase}` : undefined,
+      calib: this.calib ? { kind: this.calib.kind, phase: this.calib.phase, progress: this.calib.progress() } : undefined,
       mission: this.exec && ['READY', 'MARKING', 'PAUSED', 'DONE', 'FAULT'].includes(this.state)
         ? {
             itemIndex: Math.min(this.exec.index, this.exec.plan.items.length - 1),
@@ -1146,6 +1331,12 @@ export class Simulator {
   }
 
   /** The plan, once after each change (null when nothing new). */
+  /** Send plan and scan again on the next flush (a client joined late, decision 60). */
+  markResync(): void {
+    this.planDirty = true;
+    this.scanDirty = true;
+  }
+
   planMessage(): PlanMsg | null {
     if (!this.planDirty) return null;
     this.planDirty = false;
@@ -1160,6 +1351,7 @@ export class Simulator {
   }
 
   private emit(level: EventMsg['level'], code: string, message: string, data?: unknown): void {
+    this.director?.seen.add(code);
     this.events.push({ type: 'event', t: this.t, level, code, message, ...(data !== undefined ? { data } : {}) });
   }
 }
