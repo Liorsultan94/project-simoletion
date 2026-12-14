@@ -735,6 +735,11 @@ export class Simulator {
     if (this.voltMeas < 24.0 && (active || this.state === 'PAUSED')) this.enterFault('fault.battery', 'Battery empty (~10%) — stopped');
   }
 
+  /** The link_drop fault is on: the robot no longer hears the app's heartbeat. */
+  get linkDropped(): boolean {
+    return this.injected.has('link_drop');
+  }
+
   /** The link watchdog (spec ch. 12) expired: in manual driving the robot stops. */
   watchdogTrip(): void {
     this.stopCalib('watchdog');

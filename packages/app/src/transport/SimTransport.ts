@@ -62,7 +62,7 @@ export class SimTransport implements Transport {
 
   private async startInline(): Promise<void> {
     const { SimRunner } = await import('@fm/sim');
-    const runner = new SimRunner({ config: this.config, start: this.start, now: () => performance.now(), emit: (m) => this.dispatch(m) });
+    const runner = new SimRunner({ config: this.config, start: this.start, now: () => performance.now(), holdOnSilenceS: 2, emit: (m) => this.dispatch(m) });
     const id = setInterval(() => runner.tick(), 16);
     this.inline = { handle: (c) => runner.handle(c), stop: () => clearInterval(id) };
     this.mode = 'inline';

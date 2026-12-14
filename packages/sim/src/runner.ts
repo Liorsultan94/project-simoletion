@@ -9,7 +9,17 @@ export interface RunnerOptions {
   /** Wall clock in ms (performance.now in the browser). */
   now: () => number;
   start?: Pose;
+  /**
+   * In-browser simulation only (decision 64): the simulated world holds while the app is silent
+   * for a short while (its page is busy, e.g. opening the 3D view), and the watchdog trips only
+   * once the silence passes this many seconds. 0 (default, the mock robot server): no hold, the
+   * plain 0.5 s watchdog.
+   */
+  holdOnSilenceS?: number;
 }
+
+/** Silence after which the in-browser world holds [ms]. */
+const HOLD_AFTER_MS = 300;
 
 /** Most physics steps per tick, so a stalled tab does not freeze the UI when it wakes. */
 const MAX_STEPS_PER_TICK = 4000;
@@ -52,7 +62,8 @@ export class SimRunner {
 
   handle(cmd: Command): void {
     const now = this.opts.now();
-    this.lastMsgWall = now;
+    // with link_drop on, the robot does not hear the app (commands still act, for safety)
+    if (!this.sim.linkDropped || cmd.type === 'sim.fault') this.lastMsgWall = now;
     switch (cmd.type) {
       case 'sim.control':
         if (cmd.timeScale !== undefined && Number.isFinite(cmd.timeScale)) this.timeScale = Math.max(0.25, Math.min(20, cmd.timeScale));
@@ -129,9 +140,12 @@ export class SimRunner {
     this.lastWall = now;
     if (this.playing) {
       const wd = this.config.safety.watchdogS * 1000;
-      if (now - this.lastMsgWall > wd) this.sim.watchdogTrip();
+      const silence = now - this.lastMsgWall;
+      const hold = (this.opts.holdOnSilenceS ?? 0) * 1000;
+      const holding = hold > 0 && !this.sim.linkDropped && silence > HOLD_AFTER_MS && silence < hold;
+      if (silence > wd && (hold === 0 || this.sim.linkDropped || silence >= hold)) this.sim.watchdogTrip();
       if (now - this.lastTeleopWall > wd) this.sim.clearTeleop();
-      this.acc += wallDt * this.timeScale;
+      this.acc = holding ? 0 : this.acc + wallDt * this.timeScale;
       const n = Math.min(MAX_STEPS_PER_TICK, Math.floor(this.acc / this.sim.dt));
       this.acc -= n * this.sim.dt;
       if (n === MAX_STEPS_PER_TICK) this.acc = 0;

@@ -113,6 +113,61 @@ describe('safety (spec ch. 12)', () => {
     expect(out).toContain('fault.watchdog');
   });
 
+  describe('in-browser simulation: the world holds while the page is busy (decision 64)', () => {
+    function toMarking(hold: number) {
+      let now = 0;
+      const out: string[] = [];
+      const r = new SimRunner({ config: cfg(), now: () => now, holdOnSilenceS: hold, emit: (m) => m.type === 'event' && out.push(m.code) });
+      const run = (s: number) => {
+        for (let i = 0; i < s * 10; i++) {
+          now += 100;
+          r.handle({ type: 'heartbeat' });
+          r.tick();
+        }
+      };
+      r.handle({ type: 'field.load', template: 'futsal', params: {} });
+      run(6);
+      r.handle({ type: 'origin.set', point: 'A', at: { x: 0, y: 0 } });
+      r.handle({ type: 'origin.set', point: 'B', at: { x: 40, y: 0 } });
+      r.handle({ type: 'mission.plan' });
+      r.handle({ type: 'mission.start' });
+      run(20);
+      expect(out).toContain('mission.marking');
+      const quiet = (ms: number) => {
+        for (let t = 0; t < ms; t += 50) {
+          now += 50;
+          r.tick();
+        }
+      };
+      return { r, out, run, quiet, simT: () => r.sim.t };
+    }
+
+    it('a 1.5 s freeze of the page: no fault, and the robot did not drive on unheard', () => {
+      const { out, run, quiet, simT } = toMarking(2);
+      const t0 = simT();
+      quiet(1500);
+      expect(out).not.toContain('fault.watchdog');
+      expect(simT() - t0).toBeLessThan(0.35); // only the first 0.3 s ran
+      run(1);
+      expect(out).not.toContain('fault.watchdog');
+    });
+
+    it('a real silence of 2 s still trips the watchdog', () => {
+      const { out, quiet } = toMarking(2);
+      quiet(2100);
+      expect(out).toContain('fault.watchdog');
+    });
+
+    it('link_drop: the robot stops hearing the heartbeat and trips after 0.5 s', () => {
+      const { r, out, run } = toMarking(2);
+      r.handle({ type: 'sim.fault', fault: 'link_drop', on: true });
+      run(0.4);
+      expect(out).not.toContain('fault.watchdog');
+      run(0.3);
+      expect(out).toContain('fault.watchdog');
+    });
+  });
+
   it('low battery: a warning near 20%, FAULT near 10%', () => {
     const sim = marking();
     sim.handle({ type: 'sim.fault', fault: 'low_battery', on: true, params: { soc: 0.15 } });

@@ -12,7 +12,7 @@ self.onmessage = (e: MessageEvent<WorkerIn>) => {
   const m = e.data;
   if (m.kind === 'init') {
     if (timer) clearInterval(timer);
-    runner = new SimRunner({ config: m.config, start: m.start, now: () => performance.now(), emit: (msg) => self.postMessage(msg) });
+    runner = new SimRunner({ config: m.config, start: m.start, now: () => performance.now(), holdOnSilenceS: 2, emit: (msg) => self.postMessage(msg) });
     timer = setInterval(() => runner?.tick(), 10);
     return;
   }
