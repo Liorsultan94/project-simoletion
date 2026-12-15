@@ -2,7 +2,7 @@ import { useApp } from '../store';
 import { t } from '../i18n';
 import { SegPill } from './SegPill';
 
-const STEPS = [1, 2, 5, 10, 20];
+const STEPS = [1, 5, 20];
 
 /** Playback speed of the simulated robot, like fast-forward in a replay. Simulator link only. */
 export function SpeedControl() {

@@ -312,7 +312,7 @@
   "field.param.serviceFromNet": "קו הגשה מהרשת",
   "field.param.centerMark": "סימן אמצע",
   "logs.waiting": "ממתין לנתונים",
-  "results.note": "המדדים מחושבים מהשוואת הצבע שנצבע בפועל לקווים המתוכננים (פרק 17). בסימולציה — מול המיקום האמיתי.",
+  "results.note": "דיוק הסימון לעומת הקווים המתוכננים.",
   "drive.hold": "החזיקו וגררו",
   "settings.noResults": "לא נמצאו פרמטרים",
   "settings.reset.done": "ההגדרות אופסו לברירת המחדל",
@@ -785,7 +785,7 @@
   "xray.v.shut": "סגור",
   "map.cam.xray": "מבט רנטגן",
   "settings.group.app": "מראה",
-  "settings.group.tools": "הדרכה וכיול",
+  "settings.group.tools": "הדרכה ומצב מהנדס",
   "settings.group.params": "פרמטרי הרובוט",
   "settings.group.file": "קובץ תצורה",
   "theme.short": "יום או לילה",
@@ -917,5 +917,8 @@
   "scenario.ok": "התרחיש הסתיים כמצופה: {state}",
   "scenario.notOk": "התרחיש הסתיים אחרת מהמצופה: {state}",
   "event.scenario.loaded": "נטען תרחיש מוכן",
-  "event.scenario.done": "התרחיש הסתיים"
+  "event.scenario.done": "התרחיש הסתיים",
+  "pro.title": "מצב מהנדס",
+  "pro.hint": "מציג יומן, נתונים חיים, שכבות, כלי בדיקה, פרמטרים וכיול",
+  "settings.titleShort": "הגדרות"
 }

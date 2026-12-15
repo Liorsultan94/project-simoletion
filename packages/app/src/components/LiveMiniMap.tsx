@@ -16,6 +16,7 @@ export function LiveMiniMap({ initialMode = 'follow', full = false }: { initialM
   const config = useApp((s) => s.config);
   const isSim = useApp((s) => s.transport.kind === 'sim');
   const tel = useApp((s) => s.telemetry);
+  const pro = useApp((s) => s.pro);
   const parked = useApp((s) => s.parkedPose);
   const trail = useApp((s) => s.trail);
   const tracks = useApp((s) => s.tracks);
@@ -94,7 +95,7 @@ export function LiveMiniMap({ initialMode = 'follow', full = false }: { initialM
           {t('drive.mini.field')}
         </button>
       </div>
-      {tel && (
+      {tel && pro && (
         <span className="mini-read num" dir="ltr">
           u {tel.pose.u.toFixed(2)} · v {tel.pose.v.toFixed(2)} m · {((tel.pose.theta * 180) / Math.PI).toFixed(0)}°
         </span>

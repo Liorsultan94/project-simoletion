@@ -4,7 +4,7 @@ test.beforeEach(async ({ page }) => {
   await page.goto('/');
   await page.evaluate(() => {
     localStorage.clear();
-    localStorage.setItem('fm.tour', 'done');
+    localStorage.setItem('fm.tour', 'done'); localStorage.setItem('fm.pro', '1');
     // a fast simulator: the runs drive 20 m and spin 10 turns
     localStorage.setItem('fm.config.patch.v1', JSON.stringify({ sim: { timeScale: 20 } }));
   });

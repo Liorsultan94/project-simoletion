@@ -62,13 +62,16 @@ export function MapScreen() {
       /* ignore */
     }
   };
-  const [eng, setEng] = useState(() => {
+  const pro = useApp((s) => s.pro);
+  const [engPref, setEng] = useState(() => {
     try {
       return localStorage.getItem(ENG_KEY) === '1';
     } catch {
       return false;
     }
   });
+  const eng = pro && engPref;
+  const sideTab: SideTab = !pro && tab === 'data' ? 'lines' : tab;
   const toggleEng = () => {
     const on = !eng;
     setEng(on);
@@ -450,7 +453,7 @@ export function MapScreen() {
             {t('map.view.3d')}
           </button>
         </div>
-        {wide && layersMenu}
+        {wide && pro && layersMenu}
         <SpeedControl />
         <DemoButton />
       </div>
@@ -466,7 +469,7 @@ export function MapScreen() {
             <button type="button" aria-label={t('map.zoomOut')} title={t('map.zoomOut')} onClick={() => zoom(1 / 1.4)}>
               <Icon name="minus" />
             </button>
-            {!wide && layersMenu}
+            {!wide && pro && layersMenu}
             {!wide && followBtn}
           </div>
           <div className="group">
@@ -484,9 +487,11 @@ export function MapScreen() {
             <button type="button" aria-label={t('map.center')} title={t('map.center')} onClick={center}>
               <Icon name="target" />
             </button>
-            <button type="button" className={eng ? 'on' : ''} aria-pressed={eng} aria-label={t('map.engineer')} title={t('map.engineer')} onClick={toggleEng} data-testid="eng-btn">
-              <Icon name="scope" />
-            </button>
+            {pro && (
+              <button type="button" className={eng ? 'on' : ''} aria-pressed={eng} aria-label={t('map.engineer')} title={t('map.engineer')} onClick={toggleEng} data-testid="eng-btn">
+                <Icon name="scope" />
+              </button>
+            )}
             {wide && (
               <button
                 type="button"
@@ -500,7 +505,7 @@ export function MapScreen() {
                 <Icon name="nogo" />
               </button>
             )}
-            {isSim && wide && (
+            {isSim && wide && pro && (
               <button
                 type="button"
                 className={hasObstacle ? 'on' : ''}
@@ -524,30 +529,30 @@ export function MapScreen() {
       <aside className="map-side" aria-label={t('map.side')}>
         <RobotCard />
         <div className="seg side-tabs" role="tablist" aria-label={t('map.side')}>
-          <SegPill sel={tab} />
-          {(['lines', 'data', 'events'] as const).map((k) => (
-            <button key={k} type="button" role="tab" aria-selected={tab === k} onClick={() => pickTab(k)} data-testid={`side-tab-${k}`}>
+          <SegPill sel={sideTab} />
+          {(pro ? (['lines', 'data', 'events'] as const) : (['lines', 'events'] as const)).map((k) => (
+            <button key={k} type="button" role="tab" aria-selected={sideTab === k} onClick={() => pickTab(k)} data-testid={`side-tab-${k}`}>
               {t(`map.side.${k}`)}
             </button>
           ))}
         </div>
         <div className="side-body" role="tabpanel">
-          {tab === 'lines' && <LinesList field={field} selected={sel} onSelect={setSel} />}
-          {tab === 'data' && (
+          {sideTab === 'lines' && <LinesList field={field} selected={sel} onSelect={setSel} />}
+          {sideTab === 'data' && (
             <>
               <TelemetryStrip />
               <Inspector />
             </>
           )}
-          {tab === 'events' && <EventsPanel />}
+          {sideTab === 'events' && <EventsPanel />}
         </div>
       </aside>
     ) : (
       <BottomSheet head={<SheetHead />} peek={<MainAction />}>
         <LinesList field={field} selected={sel} onSelect={setSel} />
         <RobotCard showAction={false} />
-        <Inspector />
-        <TelemetryStrip />
+        {pro && <Inspector />}
+        {pro && <TelemetryStrip />}
         <EventsPanel />
       </BottomSheet>
     )}

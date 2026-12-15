@@ -86,6 +86,7 @@ function ConfigRow({ path, value }: { path: string; value: number }) {
 }
 
 export function SettingsScreen() {
+  const pro = useApp((s) => s.pro);
   const config = useApp((s) => s.config);
   const resetConfig = useApp((s) => s.resetConfig);
   const replaceConfig = useApp((s) => s.replaceConfig);
@@ -143,21 +144,21 @@ export function SettingsScreen() {
   ];
 
   return (
-    <div className="page settings-page" data-testid="screen-settings">
+    <div className={`page settings-page${pro ? '' : ' narrow'}`} data-testid="screen-settings">
       <div className="page-head">
         <div>
-          <h1>{t('settings.title')}</h1>
-          <p>{t('settings.subtitle')}</p>
+          <h1>{t(pro ? 'settings.title' : 'settings.titleShort')}</h1>
+          {pro && <p>{t('settings.subtitle')}</p>}
         </div>
       </div>
 
-      <div className="set-grid">
+      <div className={`set-grid${pro ? '' : ' single'}`}>
         <div className="set-col">
           <LinkCard />
           <ThemeCard />
           <AlertsCard />
           <MaintCard />
-          <CalibCard />
+          {pro && <CalibCard />}
 
           <section className="ios-group">
             <h2 className="ios-head">{t('settings.group.tools')}</h2>
@@ -185,9 +186,11 @@ export function SettingsScreen() {
                   {t('tour.again')}
                 </button>
               </div>
+              <ProRow />
             </div>
           </section>
 
+          {pro && (
           <section className="ios-group">
             <h2 className="ios-head">{t('settings.derived')}</h2>
             <div className="ios-list derived">
@@ -202,8 +205,10 @@ export function SettingsScreen() {
               ))}
             </div>
           </section>
+          )}
         </div>
 
+        {pro && (
         <section className="set-col ios-group">
           <h2 className="ios-head">{t('settings.group.params')}</h2>
           <div className="set-search">
@@ -299,6 +304,7 @@ export function SettingsScreen() {
             />
           </div>
         </section>
+        )}
       </div>
     </div>
   );
@@ -340,8 +346,24 @@ function ThemeCard() {
   );
 }
 
+/** Engineer mode (decision 65): technical screens and tools are hidden until it is on. */
+function ProRow() {
+  const pro = useApp((s) => s.pro);
+  return (
+    <label className="ios-row">
+      <Tile icon="scope" />
+      <span className="ios-body">
+        <b>{t('pro.title')}</b>
+        <small>{t('pro.hint')}</small>
+      </span>
+      <input type="checkbox" className="toggle" checked={pro} data-testid="pro-toggle" onChange={(e) => useApp.getState().setPro(e.target.checked)} />
+    </label>
+  );
+}
+
 /** Sound, vibration and system notifications for faults, an empty tank and a finished job (decision 42). */
 function AlertsCard() {
+  const pro = useApp((st) => st.pro);
   const [s, setS] = useState<AlertSettings>(alertSettings);
   const [perm, setPerm] = useState(() => (typeof Notification === 'undefined' ? 'unsupported' : Notification.permission));
   const change = (patch: Partial<AlertSettings>) => {
@@ -383,6 +405,7 @@ function AlertsCard() {
             />
           </label>
         ))}
+        {(pro || perm === 'denied') && (
         <div className="ios-row">
           <span className="ios-body">
             <small>{perm === 'denied' ? t('alerts.denied') : t('alerts.hint')}</small>
@@ -391,6 +414,7 @@ function AlertsCard() {
             {t('alerts.test')}
           </button>
         </div>
+        )}
       </div>
     </section>
   );
@@ -485,6 +509,7 @@ function MaintCard() {
 
 /** Simulation or a robot (decision 60): the robot is reached over WebSocket at an address. */
 function LinkCard() {
+  const pro = useApp((s) => s.pro);
   const kind = useApp((s) => s.transport.kind);
   const link = useApp((s) => s.link);
   const saved = useApp((s) => s.linkUrl);
@@ -516,6 +541,7 @@ function LinkCard() {
             </button>
           </div>
         </div>
+        {(pro || robot) && (
         <form
           className="ios-row"
           onSubmit={(e) => {
@@ -538,7 +564,8 @@ function LinkCard() {
             </button>
           </div>
         </form>
-        {!robot && <ScenarioRow />}
+        )}
+        {!robot && pro && <ScenarioRow />}
       </div>
     </section>
   );

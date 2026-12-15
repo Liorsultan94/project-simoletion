@@ -8,7 +8,7 @@ test.beforeEach(async ({ page }, info) => {
   await page.goto('/');
   await page.evaluate(() => {
     localStorage.clear();
-    localStorage.setItem('fm.tour', 'done');
+    localStorage.setItem('fm.tour', 'done'); localStorage.setItem('fm.pro', '1');
     localStorage.setItem('fm.config.patch.v1', JSON.stringify({ sim: { timeScale: 20 } }));
   });
   await page.goto('/#config');

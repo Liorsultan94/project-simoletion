@@ -8,7 +8,7 @@ test('the app drives a whole job on the mock robot over WebSocket, and finds it 
   test.skip(isMobile, 'one robot is shared by the run; once is enough');
   test.setTimeout(300_000);
   await page.goto('/');
-  await page.evaluate(() => { localStorage.clear(); localStorage.setItem('fm.tour', 'done'); });
+  await page.evaluate(() => { localStorage.clear(); localStorage.setItem('fm.tour', 'done'); localStorage.setItem('fm.pro', '1'); });
   await page.goto('/#config');
   await page.getByTestId('link-url').fill('ws://localhost:8090');
   await page.getByTestId('link-connect').click();

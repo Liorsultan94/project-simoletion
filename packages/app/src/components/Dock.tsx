@@ -45,12 +45,15 @@ export function EStopButton() {
 export function Dock() {
   const screen = useApp((s) => s.screen);
   const go = useApp((s) => s.go);
+  const pro = useApp((s) => s.pro);
+  // the log screen is for engineers (decision 65)
+  const shown = SCREENS.filter((s) => pro || s !== 'logs');
   return (
     <nav className="rail" aria-label="ניווט">
       <div className="brand-mark rail-logo" title={t('app.title')} aria-hidden="true">
         <BrandGlyph />
       </div>
-      {SCREENS.map((s) => (
+      {shown.map((s) => (
         <button
           key={s}
           type="button"

@@ -1614,3 +1614,7 @@ main.screen:focus-visible { outline: 2px solid var(--accent); outline-offset: -2
 .link-url select { flex: 1; min-width: 0; height: 36px; border: 1px solid var(--line-2); border-radius: 10px; background: var(--surface); color: var(--text); padding: 0 10px; font: inherit; font-size: 14px; }
 .ios-row.wrap.scenario-row { flex-wrap: wrap; }
 .scenario-row .link-url { flex-basis: 100%; padding-inline-start: 42px; }
+
+/* settings without the engineer column (decision 65): one calm column */
+.settings-page.narrow { max-width: 680px; }
+@media (min-width: 960px) { .set-grid.single { grid-template-columns: 1fr; } }

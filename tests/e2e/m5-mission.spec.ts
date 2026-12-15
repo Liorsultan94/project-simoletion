@@ -2,7 +2,7 @@ import { expect, test, type Page } from '@playwright/test';
 
 test.beforeEach(async ({ page }) => {
   await page.goto('/');
-  await page.evaluate(() => { localStorage.clear(); localStorage.setItem('fm.tour', 'done'); });
+  await page.evaluate(() => { localStorage.clear(); localStorage.setItem('fm.tour', 'done'); localStorage.setItem('fm.pro', '1'); });
   await page.goto('/#field');
 });
 
@@ -91,17 +91,17 @@ test('the scan can be stopped', async ({ page }) => {
 
 test('fast-forward: the speed buttons on the map change how fast the robot works', async ({ page }) => {
   await page.goto('/#map');
-  const x10 = page.getByTestId('speed-10');
+  const x10 = page.getByTestId('speed-5');
   await expect(x10).toBeVisible();
   await expect(page.getByTestId('speed-1')).toHaveAttribute('aria-checked', 'true');
   await x10.click();
   await expect(x10).toHaveAttribute('aria-checked', 'true');
-  // the simulator clock now runs about ten times faster than the wall clock
+  // the simulator clock now runs about five times faster than the wall clock
   const clock = () => page.evaluate(() => (window as unknown as { __simT?: () => number }).__simT?.() ?? NaN);
   const t0 = await clock();
   await page.waitForTimeout(1000);
   const dt = (await clock()) - t0;
-  expect(dt).toBeGreaterThan(5);
+  expect(dt).toBeGreaterThan(3);
   await page.getByTestId('speed-1').click();
 });
 

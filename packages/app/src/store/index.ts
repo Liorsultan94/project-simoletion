@@ -99,9 +99,22 @@ export interface Toast {
   tone: 'info' | 'warn' | 'danger' | 'ok';
 }
 
+/** Engineer mode (decision 65): technical screens and tools, off by default. */
+export const PRO_KEY = 'fm.pro';
+function loadPro(): boolean {
+  try {
+    return localStorage.getItem(PRO_KEY) === '1';
+  } catch {
+    return false;
+  }
+}
+
 interface AppState {
   screen: Screen;
   go(s: Screen): void;
+  /** Engineer mode: logs, live data, layers, test tools, parameters and calibration are shown. */
+  pro: boolean;
+  setPro(on: boolean): void;
 
   config: Config;
   configPatch: DeepPartial<Config>;
@@ -349,6 +362,16 @@ export const useApp = create<AppState>((set, get) => {
 
   return {
   screen: screenFromHash(),
+  pro: loadPro(),
+  setPro: (on) => {
+    try {
+      localStorage.setItem(PRO_KEY, on ? '1' : '0');
+    } catch {
+      /* still switch for this visit */
+    }
+    set({ pro: on });
+    if (!on && get().screen === 'logs') get().go('map');
+  },
   go: (s) => {
     if (location.hash !== `#${SCREEN_HASH[s]}`) location.hash = SCREEN_HASH[s];
     set({ screen: s });
