@@ -10,6 +10,7 @@ test('the app drives a whole job on the mock robot over WebSocket, and finds it 
   await page.goto('/');
   await page.evaluate(() => { localStorage.clear(); localStorage.setItem('fm.tour', 'done'); localStorage.setItem('fm.pro', '1'); });
   await page.goto('/#config');
+  await page.reload();
   await page.getByTestId('link-url').fill('ws://localhost:8090');
   await page.getByTestId('link-connect').click();
   const chip = page.getByTestId('chip-link');

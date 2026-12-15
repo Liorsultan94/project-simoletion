@@ -4,6 +4,7 @@ test.beforeEach(async ({ page }) => {
   await page.goto('/');
   await page.evaluate(() => { localStorage.clear(); localStorage.setItem('fm.tour', 'done'); localStorage.setItem('fm.pro', '1'); });
   await page.goto('/#map');
+  await page.reload();
 });
 
 test('no field until the area is scanned: the main action is the scan, once RTK is FIXED', async ({ page }) => {

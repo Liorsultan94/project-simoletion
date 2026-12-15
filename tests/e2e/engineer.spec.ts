@@ -4,6 +4,7 @@ test.beforeEach(async ({ page }) => {
   await page.goto('/');
   await page.evaluate(() => { localStorage.clear(); localStorage.setItem('fm.tour', 'done'); localStorage.setItem('fm.pro', '1'); });
   await page.goto('/#map');
+  await page.reload();
 });
 
 test('engineer view: a switch on the map shows the estimator and controller numbers, and is remembered', async ({ page }) => {

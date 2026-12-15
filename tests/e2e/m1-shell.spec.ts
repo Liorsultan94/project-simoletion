@@ -9,6 +9,7 @@ test.beforeEach(async ({ page }) => {
   await page.goto('/');
   await page.evaluate(() => { localStorage.clear(); localStorage.setItem('fm.tour', 'done'); localStorage.setItem('fm.pro', '1'); });
   await page.goto('/#map');
+  await page.reload();
 });
 
 test('document is Hebrew RTL', async ({ page }) => {
