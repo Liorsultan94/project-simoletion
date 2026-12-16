@@ -23,6 +23,12 @@ export interface Act {
   v: number;
   omega: number;
   valve: boolean;
+  /**
+   * Share of time the valve is open while `valve` is on (pulsed valve, decision 67): follows the
+   * measured speed over the painting speed, so the line keeps its thickness while the robot speeds
+   * up and brakes. Absent: fully open.
+   */
+  duty?: number;
 }
 
 export type MissionSub = 'TRANSIT' | 'ALIGN' | 'PAINT_LINE' | 'PAINT_ARC' | 'PAINT_DOT' | 'NEXT_ITEM';
@@ -224,8 +230,10 @@ export class MissionExecutor {
     // slow down ahead of tight curves so ω = v·κ stays inside ωmax (corner arcs, r = 0.25 m)
     const vCurve = this.curveLimit(path, ph.s, x.v, lim.omegaMax, lim.aMax);
     const vTop = Math.min(ph.kind === 'paint' ? ph.vItem : lim.vTransitMax, vCurve);
-    const s0 = ph.kind === 'paint' ? ph.s0 : 0;
-    const vr = Math.max(0, Math.min(vTop, 0.06 + Math.sqrt(2 * lim.aMax * Math.max(0, ph.s - s0)), Math.sqrt(2 * lim.aMax * Math.max(0, left))));
+    // the fastest the robot may go here: the line's speed, the curves ahead and a stop at the end,
+    // braking with the jerk limit too; then follow that with smooth (jerk-limited) acceleration
+    const vEnv = Math.max(0, Math.min(vTop, brakeSpeed(left, lim.aMax, lim.jMax)));
+    const vr = this.follow(ph, vEnv, x, dt, lim.aMax, lim.jMax);
     const k = kanayama(x.pose, ref, Math.max(vr, left > 0.004 ? 0.03 : 0), c.control);
     // on the approach of a merged hop (before the lead-in) the robot is still in transit
     const approaching = ph.kind === 'paint' && ph.s < ph.sItem - c.control.leadInM;
@@ -255,11 +263,13 @@ export class MissionExecutor {
     this.sub = approaching ? 'TRANSIT' : path.at(ph.s).kappa !== 0 ? 'PAINT_ARC' : 'PAINT_LINE';
     const sOn = ph.sOn - x.v * c.valve.openDelayS;
     const sOff = ph.sOff - x.v * c.valve.closeDelayS;
+    // pulsed valve (decision 67): the flow follows the speed, so any speed above a crawl will do
+    const sync = this.plan.turnR !== undefined && !this.plan.zones?.length;
     const ok =
       x.fix === 2 &&
       x.hAcc <= 0.03 &&
       Math.abs(k.ey) <= c.control.maxCrossTrackSpray &&
-      x.v >= c.control.minSpraySpeedFraction * Math.min(ph.vItem, vCurve) &&
+      (sync ? x.v >= 0.02 : x.v >= c.control.minSpraySpeedFraction * Math.min(ph.vItem, vCurve)) &&
       x.pressureBar >= 0.8 * c.pump.setPressureBar;
     // a single noisy tick must not chop the line (each close/open costs ~5 cm): the gate closes
     // once a condition has failed for 0.1 s (decision 28); RTK loss is cut by the safety monitor
@@ -270,7 +280,8 @@ export class MissionExecutor {
     // paint lands until the valve has shut: count the close delay in
     if (valve) ph.sprayedTo = Math.max(ph.sprayedTo, Math.min(ph.sOff, ph.s + x.v * c.valve.closeDelayS));
     this.paintedLen = this.doneLen + Math.max(0, Math.min(ph.sOff, ph.s) - ph.sItem);
-    return { v: Math.max(0, k.v), omega, valve };
+    if (!sync) return { v: Math.max(0, k.v), omega, valve };
+    return { v: Math.max(0, k.v), omega, valve, duty: Math.max(0, Math.min(1, x.v / ph.vItem)) };
   }
 
   /**
@@ -302,6 +313,32 @@ export class MissionExecutor {
     return this.cachedPath;
   }
   private cachedFor: PlanItem | null = null;
+
+  /** The speed reference and its rate of change, and the phase they belong to. */
+  private vRef = 0;
+  private aRef = 0;
+  private refFor: Phase | null = null;
+
+  /**
+   * Speed reference with a jerk limit (S-curve): the acceleration changes at most jMax per second,
+   * and eases off as the speed nears its target (a ≤ √(2·j·Δv)), so the robot neither lurches off
+   * nor jolts when it reaches speed. Never above the envelope, which already brakes in time.
+   */
+  private follow(ph: Phase, vEnv: number, x: Sense, dt: number, aMax: number, jMax: number): number {
+    if (this.refFor !== ph) {
+      this.refFor = ph;
+      this.vRef = Math.max(0, x.v);
+      this.aRef = 0;
+    }
+    const h = Math.max(1e-3, dt);
+    const dv = vEnv - this.vRef;
+    const aWant = dv >= 0 ? Math.min(aMax, Math.sqrt(2 * jMax * dv)) : -Math.min(1.5 * aMax, Math.sqrt(2 * jMax * -dv));
+    const a = Math.max(this.aRef - jMax * h, Math.min(this.aRef + jMax * h, aWant));
+    const v = Math.max(0, Math.min(vEnv, this.vRef + a * h));
+    this.aRef = (v - this.vRef) / h;
+    this.vRef = v;
+    return v;
+  }
   private cachedPath: Path | null = null;
 
   private finishItem(len: number): void {
@@ -314,6 +351,13 @@ export class MissionExecutor {
   }
 
   private startItem(it: PlanItem, pose: Pose): Phase {
+    // a corner (decision 67): stopped with the nozzle on this item's start; turn there and paint on
+    if (it.kind === 'path' && it.joinPrev) {
+      const st = new Path(it.segs).start;
+      if (Math.hypot(st.p.x - pose.x, st.p.y - pose.y) < 0.03) {
+        return { kind: 'turn', target: st.theta, next: this.paintPhase(it, [], true) };
+      }
+    }
     const target = it.kind === 'dot' ? it.dot! : it.leadIn;
     const d = Math.hypot(target.x - pose.x, target.y - pose.y);
     if (d < 0.03) return this.afterTransit(it, pose);
@@ -366,14 +410,34 @@ export class MissionExecutor {
     return { kind: 'turn', target: new Path(it.segs).start.theta, next: paint };
   }
 
-  /** Paint one item: [approach] + lead-in + the item + lead-out, one path followed without stopping. */
-  private paintPhase(it: PlanItem, approach: Seg[]): Extract<Phase, { kind: 'paint' }> {
-    const lead = this.cfg().control.leadInM;
+  /**
+   * Paint one item: [approach] + lead-in + the item + lead-out, one path followed without stopping.
+   * At a corner join (decision 67) the lead-in (fromCorner) or the lead-out (it.joinNext) is left
+   * out: the robot starts or stops with the nozzle on the corner.
+   */
+  private paintPhase(it: PlanItem, approach: Seg[], fromCorner = false): Extract<Phase, { kind: 'paint' }> {
+    const lead = fromCorner ? 0 : this.cfg().control.leadInM;
     const first = new Path(it.segs);
     const pre = approach.reduce((a, sg) => a + sg.len, 0);
-    const path = new Path([...approach, lineSeg(it.leadIn, first.start.p), ...it.segs, lineSeg(first.end.p, it.leadOut)]);
+    const path = new Path([
+      ...approach,
+      ...(fromCorner ? [] : [lineSeg(it.leadIn, first.start.p)]),
+      ...it.segs,
+      ...(it.joinNext ? [] : [lineSeg(first.end.p, it.leadOut)]),
+    ]);
     const vItem = Math.min(this.vPaint, it.vPaint || this.vPaint);
     const on = pre + lead;
     return { kind: 'paint', path, s: 0, s0: 0, sOn: on, sOff: on + it.length, sItem: on, vItem, sprayedTo: on };
   }
+}
+
+/**
+ * Highest speed from which the robot still stops within `d` metres, braking at up to aMax with the
+ * deceleration built up and let off at jMax: d = v²/(2a) + v·a/(2j), solved for v. Near the stop
+ * it falls off linearly with d, so the robot comes to rest without a jolt.
+ */
+export function brakeSpeed(d: number, aMax: number, jMax: number): number {
+  if (d <= 0) return 0;
+  const k = aMax / (2 * jMax);
+  return aMax * (-k + Math.sqrt(k * k + (2 * d) / aMax));
 }

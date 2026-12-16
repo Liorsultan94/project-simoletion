@@ -35,8 +35,18 @@ export const configSchema = z.object({
     /** Warn above this winding temperature; above the limit the drive is held to its continuous torque [°C]. */
     tempWarnC: pos, tempLimitC: pos,
   }),
-  limits: z.object({ vTransitMax: pos, vManualMax: pos, aMax: pos, omegaMax: pos, alphaMax: pos }),
-  ground: z.object({ rollingCoeff: nonneg, slipStd: nonneg, slipUpdateS: pos, slopePct: z.number() }),
+  limits: z.object({ vTransitMax: pos, vManualMax: pos, aMax: pos, omegaMax: pos, alphaMax: pos, jMax: pos }),
+  ground: z.object({
+    rollingCoeff: nonneg,
+    slipStd: nonneg,
+    slipUpdateS: pos,
+    slopePct: z.number(),
+    /** Wet patches in the simulated grass (decision 69): how many, and the extra slip in their middle. */
+    wetPatches: nonneg,
+    wetSlip: nonneg,
+    /** Yaw push of a caster that points away from the way it moves [rad/m] (decision 69). */
+    casterScrub: nonneg,
+  }),
   paint: z.object({
     tankVolumeL: pos,
     initialL: nonneg,
@@ -72,7 +82,16 @@ export const configSchema = z.object({
   }),
   imu: z.object({ rateHz: pos, gyroNoise: nonneg, gyroBias: z.number(), biasWalk: nonneg }),
   encoder: z.object({ cpr: z.number().int().positive(), rateHz: pos }),
-  ekf: z.object({ sigmaV: pos, sigmaOmega: pos, historyS: pos, mahalanobisGate: pos }),
+  ekf: z.object({
+    sigmaV: pos,
+    sigmaOmega: pos,
+    historyS: pos,
+    mahalanobisGate: pos,
+    /** Odometry error as a share of the distance driven (wheel slip), added to the process noise (decision 69). */
+    slipFrac: nonneg,
+    /** Good fixes (≤ 3 cm) gated out in a row before the filter widens and takes them again (decision 69). */
+    recoverFixes: pos,
+  }),
   control: z.object({
     rateHz: pos,
     kx: pos,

@@ -23,6 +23,13 @@ export interface PlanItem {
   length: number;
   /** Planned marking speed: min(v_paint, ω_max · r_min) (spec ch. 5.4) [m/s]. */
   vPaint: number;
+  /**
+   * A corner join (decision 67): the previous item ends where this one starts, so the robot stops
+   * with the nozzle on that point, turns on the spot and starts painting from a standstill, with no
+   * lead-in. joinNext: the same at this item's end, with no lead-out.
+   */
+  joinPrev?: boolean;
+  joinNext?: boolean;
 }
 
 export interface MissionPlan {
@@ -71,6 +78,29 @@ export interface PlanOptions {
 }
 
 const HEADING_TOL = (3 * Math.PI) / 180;
+/** Two items meet at a corner when one ends this close to where the next starts [m] (decision 67). */
+const JOIN_TOL = 0.02;
+
+/**
+ * Does b start where a ends, so the robot can pivot there instead of looping round (decision 67)?
+ * Only with the smooth-motion planner (turnR) and the speed-synchronised valve that comes with it.
+ */
+export function corner(a: PlanItem | null, b: PlanItem, o: { turnR?: number; zones?: Zone[] }): boolean {
+  if (!a || !o.turnR || o.zones?.length || a.kind !== 'path' || b.kind !== 'path') return false;
+  const e = segAt(a.segs[a.segs.length - 1]!, a.segs[a.segs.length - 1]!.len).p;
+  const st = segAt(b.segs[0]!, 0).p;
+  return near(e, st, JOIN_TOL);
+}
+
+/** Time to stop at a corner, turn on the spot and start again, less the lead-out and lead-in it saves. */
+function cornerCost(a: PlanItem, b: PlanItem, o: PlanOptions): number {
+  const th0 = new Path(a.segs).end.theta;
+  const th1 = new Path(b.segs).start.theta;
+  const turn = Math.abs(wrapAngle(th1 - th0)) / (0.7 * o.omegaMax) + 0.6;
+  const v = Math.max(0.05, Math.min(a.vPaint, b.vPaint));
+  const stopGo = o.aMax ? v / o.aMax : 1;
+  return turn + stopGo - (2 * o.leadIn) / v;
+}
 
 function reverseSeg(s: Seg): Seg {
   return s.kind === 'line' ? lineSeg(s.p1, s.p0) : arcSeg(s.c, s.r, s.a0 + s.sweep, -s.sweep);
@@ -249,28 +279,33 @@ export function planMission(field: FieldDef, from: Pose, o: PlanOptions, now: ()
   const left = new Set(nodes.map((_, i) => i));
   const order: { n: number; flip: boolean }[] = [];
   let pose = from;
+  let prev: PlanItem | null = null;
+  const stepCost = (a: PlanItem | null, p: Pose, it: PlanItem) => (corner(a, it, o) ? cornerCost(a!, it, o) : transitCost(p, startPose(it), o).s);
   while (left.size) {
     let best = { n: -1, flip: false, c: Infinity };
     for (const n of left) {
       for (const flip of [false, true]) {
         const it = flip ? nodes[n]!.flipped : nodes[n]!.item;
-        const c = transitCost(pose, startPose(it), o).s;
+        const c = stepCost(prev, pose, it);
         if (c < best.c) best = { n, flip, c };
       }
     }
     left.delete(best.n);
     order.push({ n: best.n, flip: best.flip });
-    pose = endPose(best.flip ? nodes[best.n]!.flipped : nodes[best.n]!.item);
+    prev = best.flip ? nodes[best.n]!.flipped : nodes[best.n]!.item;
+    pose = endPose(prev);
   }
 
   const itemOf = (e: { n: number; flip: boolean }) => (e.flip ? nodes[e.n]!.flipped : nodes[e.n]!.item);
   const total = (seq: { n: number; flip: boolean }[]) => {
     let p = from;
+    let a: PlanItem | null = null;
     let c = 0;
     for (const e of seq) {
       const it = itemOf(e);
-      c += transitCost(p, startPose(it), o).s;
+      c += stepCost(a, p, it);
       p = endPose(it);
+      a = it;
     }
     return c;
   };
@@ -295,17 +330,29 @@ export function planMission(field: FieldDef, from: Pose, o: PlanOptions, now: ()
     if (!improved || now() - t0 > 200) break;
   }
 
-  const items = order.map(itemOf);
+  const items = order.map((e) => ({ ...itemOf(e) }));
+  for (let i = 1; i < items.length; i++) {
+    if (corner(items[i - 1]!, items[i]!, o)) {
+      items[i - 1]!.joinNext = true;
+      items[i]!.joinPrev = true;
+    }
+  }
   let transitLen = 0;
   let transitS = 0;
   let paintLen = 0;
   let paintS = 0;
   let dots = 0;
   pose = from;
-  for (const it of items) {
-    const tc = transitCost(pose, startPose(it), o);
-    transitLen += tc.d + (it.kind === 'path' ? 2 * o.leadIn : 0);
-    transitS += tc.s;
+  for (let i = 0; i < items.length; i++) {
+    const it = items[i]!;
+    if (it.joinPrev) {
+      transitS += cornerCost(items[i - 1]!, it, o);
+    } else {
+      const tc = transitCost(pose, startPose(it), o);
+      transitLen += tc.d + (it.kind === 'path' ? o.leadIn : 0);
+      transitS += tc.s;
+    }
+    if (it.kind === 'path' && !it.joinNext) transitLen += o.leadIn;
     if (it.kind === 'dot') {
       dots++;
       paintS += 1;
@@ -336,8 +383,9 @@ export function transitPolyline(plan: MissionPlan, from: Pose): Vec2[][] {
   let p: Vec2 = { x: from.x, y: from.y };
   for (const it of plan.items) {
     const to = it.kind === 'dot' ? it.dot! : it.leadIn;
-    out.push(plan.zones?.length ? routeAround(p, to, plan.zones, plan.zoneMargin ?? 0) : [p, to]);
-    p = endPose(it);
+    // a corner join (decision 67) has no transit: the robot turns on the spot
+    if (!it.joinPrev) out.push(plan.zones?.length ? routeAround(p, to, plan.zones, plan.zoneMargin ?? 0) : [p, to]);
+    p = it.joinNext ? new Path(it.segs).end.p : endPose(it);
   }
   return out;
 }

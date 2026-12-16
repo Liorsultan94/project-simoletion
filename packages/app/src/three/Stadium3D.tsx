@@ -32,6 +32,8 @@ interface Props {
   paintVersion?: number;
   /** Live, in the simulator: the real grass area (world polygon) on bare soil. */
   site?: Vec2[] | null;
+  /** Simulator only: wet patches of the grass (decision 69). */
+  wet?: ReadonlyArray<{ x: number; y: number; r: number }> | null;
   /** Live: wheel tracks pressed into the turf. */
   tracks?: { pts: ReadonlyArray<TrackPoint>; now: number; fadeS: number; halfTrack: number };
   /** Live: the valve is open (paint mist at the nozzle). */
@@ -52,7 +54,7 @@ const PRESETS: { key: Exclude<CamPreset, 'xray'>; icon: IconName }[] = [
 ];
 
 /** 3D stadium view of the map (decision 14). Loaded lazily: three.js is only fetched when this view is opened. */
-export default function Stadium3D({ field, frame, pose, truth = null, look, layers, live = false, paintVersion = 0, site = null, tracks, spraying = false, onFail, tools, xrayData = null, obstacles = null }: Props) {
+export default function Stadium3D({ field, frame, pose, truth = null, look, layers, live = false, paintVersion = 0, site = null, wet = null, tracks, spraying = false, onFail, tools, xrayData = null, obstacles = null }: Props) {
   const hostRef = useRef<HTMLDivElement>(null);
   const engineRef = useRef<StadiumEngine | null>(null);
   const [preset, setPreset] = useState<CamPreset | null>('broadcast');
@@ -124,12 +126,13 @@ export default function Stadium3D({ field, frame, pose, truth = null, look, laye
       if (engineRef.current) {
         engineRef.current.live = live;
         engineRef.current.site = site;
+        engineRef.current.wet = wet;
       }
       engineRef.current?.setField(field, frame, layers, look);
     } catch {
       setFailed(true);
     }
-  }, [field, frame, layers.grass, layers.preview, layers.plan, layers.furniture, layers.paint, live, site, geoKey]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [field, frame, layers.grass, layers.preview, layers.plan, layers.furniture, layers.paint, live, site, wet, geoKey]); // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => {
     try {

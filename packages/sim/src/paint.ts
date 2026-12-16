@@ -26,6 +26,8 @@ export class PaintHardware {
   pressureBar = 0;
   /** Valve command from the robot software. */
   valveCmd = false;
+  /** Share of time the pulsed valve is open while commanded on (decision 67); 1 = fully open. */
+  duty = 1;
   /** Actual valve state, after the solenoid delay. */
   valveOpen = false;
   private valveChangeAt = Infinity;
@@ -68,7 +70,8 @@ export class PaintHardware {
       this.flow = 0;
       return 0;
     }
-    this.flow = nozzleFlow(c, this.pressureBar, this.kclog);
+    // a valve pulsed far faster than the robot moves a line width: the average flow is what lands
+    this.flow = nozzleFlow(c, this.pressureBar, this.kclog) * this.duty;
     let vol = this.flow * dt;
     const tankM3 = this.tankL / 1000;
     if (vol > tankM3) vol = tankM3;

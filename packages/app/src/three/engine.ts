@@ -13,7 +13,7 @@ import { bakeField } from './bake';
 import { buildLines, type Lines3D } from './lines3d';
 import { Paint3D } from './paint3d';
 import { PoseSmoother } from './poseSmooth';
-import { Mist3D, siteMesh, Tracks3D } from './live3d';
+import { Mist3D, siteMesh, Tracks3D, wetMeshes } from './live3d';
 import { buildStadium3D, type Stadium3D } from './stadium3d';
 import type { TrackPoint } from '../store';
 
@@ -90,6 +90,9 @@ export class StadiumEngine {
   live = false;
   /** Live map in the simulator: the real grass area (world polygon) on bare soil. */
   site: Vec2[] | null = null;
+  /** Simulator only: wet patches of the grass (decision 69). */
+  wet: ReadonlyArray<{ x: number; y: number; r: number }> | null = null;
+  private wetGroup: THREE.Group | null = null;
   private siteMesh: THREE.Mesh | null = null;
   private stadium: Stadium3D | null = null;
   private tracks: Tracks3D | null = null;
@@ -337,7 +340,7 @@ export class StadiumEngine {
 
   /** Rebuilds the ground texture, furniture and venue when the field (or what is shown of it) changes. */
   setField(field: FieldDef | null, frame: FieldFrame, layers: Layers, look: RobotLook): void {
-    const key = `${field ? JSON.stringify([field.template, field.params, field.primitives.length]) : 'none'}|${frame.A.x},${frame.A.y},${frame.alpha}|${layers.grass}${layers.preview}${layers.plan}${layers.furniture}${layers.paint}${this.live}|${this.site ? this.site.map((p) => `${p.x.toFixed(2)},${p.y.toFixed(2)}`).join(';') : ''}`;
+    const key = `${field ? JSON.stringify([field.template, field.params, field.primitives.length]) : 'none'}|${frame.A.x},${frame.A.y},${frame.alpha}|${layers.grass}${layers.preview}${layers.plan}${layers.furniture}${layers.paint}${this.live}|${this.site ? this.site.map((p) => `${p.x.toFixed(2)},${p.y.toFixed(2)}`).join(';') : ''}|${this.wet ? this.wet.map((w) => `${w.x.toFixed(1)},${w.y.toFixed(1)}`).join(';') : ''}`;
     if (key === this.fieldKey) return;
     const fieldChanged = field !== this.field || frame !== this.frame;
     this.fieldKey = key;
@@ -374,6 +377,11 @@ export class StadiumEngine {
       this.scene.remove(this.stadium.group);
       this.stadium.dispose();
       this.stadium = null;
+    }
+    if (this.wetGroup) {
+      this.scene.remove(this.wetGroup);
+      (this.wetGroup.userData.dispose as () => void)();
+      this.wetGroup = null;
     }
     if (this.siteMesh) {
       this.scene.remove(this.siteMesh);
@@ -425,6 +433,10 @@ export class StadiumEngine {
       ];
       this.tracks = new Tracks3D(rect, Math.min(maxTex, 1024));
       this.scene.add(this.tracks.mesh);
+      if (this.wet?.length) {
+        this.wetGroup = wetMeshes(this.wet);
+        this.scene.add(this.wetGroup);
+      }
     }
     if (field && this.live) {
       if (layers.preview || layers.plan) {
@@ -952,6 +964,7 @@ export class StadiumEngine {
     this.paint?.dispose();
     this.tracks?.dispose();
     this.siteMesh?.geometry.dispose();
+    if (this.wetGroup) (this.wetGroup.userData.dispose as () => void)();
     this.mist.dispose();
     clearTimeout(this.paintTimer);
     if (this.furniture) disposeGroup(this.furniture);

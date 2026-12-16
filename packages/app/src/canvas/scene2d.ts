@@ -70,6 +70,8 @@ export interface Scene {
    * ground is bare soil, so the edge the scan looks for can be seen.
    */
   ground?: ReadonlyArray<Vec2> | null;
+  /** Simulator only (truth, for rendering): wet patches where the wheels slip more (decision 69). */
+  wet?: ReadonlyArray<{ x: number; y: number; r: number }> | null;
   /** Engineer view data (drawn when layers.engineer). */
   eng?: EngView | null;
 }
@@ -242,6 +244,25 @@ function drawTurf(ctx: CanvasRenderingContext2D, cam: Camera, vp: Viewport, scen
   fillPattern(ctx, worldPattern(ctx, tex.tufts), near, b.x0, b.y0, bw, bh);
   fillPattern(ctx, worldPattern(ctx, tex.turf), 0.95 * near * (1 - 0.5 * smooth(220, 420, cam.scale)), b.x0, b.y0, bw, bh);
   fillPattern(ctx, worldPattern(ctx, tex.blades), 0.85 * smooth(160, 420, cam.scale), b.x0, b.y0, bw, bh);
+
+  // wet patches: darker, deeper green, with a faint sheen of water on the blades
+  for (const w of scene.wet ?? []) {
+    const g = ctx.createRadialGradient(w.x, w.y, 0, w.x, w.y, w.r);
+    g.addColorStop(0, 'rgba(8, 40, 24, 0.42)');
+    g.addColorStop(0.55, 'rgba(10, 45, 26, 0.26)');
+    g.addColorStop(1, 'rgba(10, 45, 26, 0)');
+    ctx.fillStyle = g;
+    ctx.beginPath();
+    ctx.arc(w.x, w.y, w.r, 0, Math.PI * 2);
+    ctx.fill();
+    const sh = ctx.createRadialGradient(w.x - w.r * 0.25, w.y + w.r * 0.2, 0, w.x - w.r * 0.25, w.y + w.r * 0.2, w.r * 0.6);
+    sh.addColorStop(0, 'rgba(190, 225, 235, 0.10)');
+    sh.addColorStop(1, 'rgba(190, 225, 235, 0)');
+    ctx.fillStyle = sh;
+    ctx.beginPath();
+    ctx.arc(w.x - w.r * 0.25, w.y + w.r * 0.2, w.r * 0.6, 0, Math.PI * 2);
+    ctx.fill();
+  }
 
   if (ground) {
     ctx.restore();
@@ -756,7 +777,8 @@ function drawRoute(ctx: CanvasRenderingContext2D, cam: Camera, scene: Scene, pla
   };
   plan.items.forEach((it, i) => {
     const done = index >= 0 && i < index;
-    if (prev) {
+    // a corner join (decision 67): the robot turns on the spot there, nothing to draw between
+    if (prev && !it.joinPrev) {
       ctx.strokeStyle = done ? 'rgba(56, 189, 248, 0.25)' : 'rgba(56, 189, 248, 0.9)';
       ctx.lineWidth = 1.5 * px;
       ctx.setLineDash([5 * px, 5 * px]);
@@ -787,13 +809,13 @@ function drawRoute(ctx: CanvasRenderingContext2D, cam: Camera, scene: Scene, pla
       }
     }
     prevTh = it.kind === 'dot' ? NaN : new Path(it.segs).end.theta;
-    prev = it.kind === 'dot' ? it.dot! : it.leadOut;
+    prev = it.kind === 'dot' ? it.dot! : it.joinNext ? new Path(it.segs).end.p : it.leadOut;
   });
   // numbered badges; skip ones that would sit on top of each other
   const placed: Vec2[] = [];
   const r = 7.5 * px;
   plan.items.forEach((it, i) => {
-    const p = it.kind === 'dot' ? it.dot! : it.leadIn;
+    const p = it.kind === 'dot' ? it.dot! : it.joinPrev ? new Path(it.segs).start.p : it.leadIn;
     if (placed.some((q) => Math.hypot(q.x - p.x, q.y - p.y) < 2.2 * r)) return;
     placed.push(p);
     const cur = i === index;

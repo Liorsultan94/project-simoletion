@@ -41,6 +41,7 @@ export interface TimeSplit {
   wait: number;
 }
 import { PaintRaster, TILE } from './raster.js';
+import { casterStep, wetness, wetPatches, type WetPatch } from './ground.js';
 
 export interface SimInit {
   config: Config;
@@ -107,6 +108,9 @@ export class Simulator {
   /** Driver state: wheel surface speeds with the nominal radius [m/s]. */
   private vWheel: PerWheel = { L: 0, R: 0 };
   private slip: PerWheel = { L: 0, R: 0 };
+  /** Wet patches of the grass and the swivel caster's angle (truth, decision 69). */
+  readonly wet: WetPatch[];
+  private casterPsi = 0;
   private nextSlipT = 0;
   private wheelAngle: PerWheel = { L: 0, R: 0 };
   private prevTwist = { v: 0, omega: 0 };
@@ -120,6 +124,8 @@ export class Simulator {
   state: RobotState = 'BOOT';
   private teleop = { v: 0, omega: 0 };
   private shaped = { v: 0, omega: 0 };
+  /** Last valve duty the robot software asked for (decision 67), for its own tank estimate. */
+  private valveDuty = 1;
   private wheelCmd: PerWheel = { L: 0, R: 0 };
   private encCounts: PerWheel = { L: 0, R: 0 };
   private odom: Pose;
@@ -212,12 +218,14 @@ export class Simulator {
     if (init.frame) this.originSet = true;
     const start = init.start ?? DEFAULT_START;
     this.truth = { ...start };
+    this.wet = wetPatches(this.config);
     this.odom = { ...start };
     const c0 = init.config;
     this.useTruth = init.localization === 'truth';
     this.ekf = new PoseEKF(start, {
       sigmaV: c0.ekf.sigmaV, sigmaOmega: c0.ekf.sigmaOmega, historyS: c0.ekf.historyS, gate: c0.ekf.mahalanobisGate,
       antenna: c0.robot.antennaOffset, gyroNoise: c0.imu.gyroNoise, biasWalk: c0.imu.biasWalk,
+      slipFrac: c0.ekf.slipFrac, recoverFixes: c0.ekf.recoverFixes,
     });
     this.gyroBias = c0.imu.gyroBias;
     this.prevTruthTheta = start.theta;
@@ -629,6 +637,7 @@ export class Simulator {
     if (act.v > 0 && this.range !== null && this.range < c.safety.obstacleStopM) return this.stopCalib('obstacle');
     if (act.pump) this.paint.pumpOn = true;
     this.paint.setValve(act.valve, this.t);
+    this.paint.duty = this.valveDuty = 1;
     // sim tape measure: where each dot landed (truth, for the person's measurement only)
     if (before === 'dot1' && cal.phase !== 'dot1') this.calibDots.push(bodyToWorld(this.truth, this.nozzleTrue));
     if (before === 'dot2' && cal.phase !== 'dot2') this.calibDots.push(bodyToWorld(this.truth, this.nozzleTrue));
@@ -833,11 +842,18 @@ export class Simulator {
       this.nextSlipT = this.t + c.ground.slipUpdateS;
     }
 
-    // truth kinematics with the true radius and track width (calibration error)
+    // truth kinematics with the true radius and track width (calibration error); on wet grass the
+    // wheels lose grip: they cover less ground than they turn, and less evenly (decision 69)
     const kR = this.Rtrue / c.robot.wheelRadius;
-    const gL = this.vWheel.L * kR * (1 + this.slip.L) * (1 - this.slipFault.L);
-    const gR = this.vWheel.R * kR * (1 + this.slip.R) * (1 - this.slipFault.R);
+    const wet = this.wet.length ? wetness(this.wet, this.truth) : 0;
+    const grip = 1 - c.ground.wetSlip * wet;
+    const gL = this.vWheel.L * kR * (1 + this.slip.L * (1 + 2 * wet)) * grip * (1 - this.slipFault.L);
+    const gR = this.vWheel.R * kR * (1 + this.slip.R * (1 + 2 * wet)) * grip * (1 - this.slipFault.R);
     const tw = twistFromWheels(gL, gR, this.btrue);
+    // the swivel caster swings round behind its pin; while it points elsewhere it pushes the nose
+    const cs = casterStep(this.casterPsi, tw.v, tw.omega, c.robot.casterOffsetX, c.ground.casterScrub, dt);
+    this.casterPsi = cs.psi;
+    tw.omega += cs.omegaExtra;
     this.truth = rk4Pose(this.truth, this.prevTwist.v, this.prevTwist.omega, tw.v, tw.omega, dt);
     this.prevTwist = tw;
 
@@ -1009,7 +1025,7 @@ export class Simulator {
     this.safetyStep();
     this.directorStep();
     // the robot's own tank level: flow model over the valve-open time (decision 19)
-    if (this.paint.valveCmd) this.tankEst = Math.max(0, this.tankEst - nozzleFlow(c, this.pressureMeas) * dtc * 1000);
+    if (this.paint.valveCmd) this.tankEst = Math.max(0, this.tankEst - nozzleFlow(c, this.pressureMeas) * this.valveDuty * dtc * 1000);
     if (this.state === 'MARKING' && this.tankEst < 0.1) {
       // spec ch. 12: empty tank pauses the job so the tank can be refilled
       this.state = 'PAUSED';
@@ -1066,6 +1082,8 @@ export class Simulator {
       const w2 = wheelsFromTwist(v, this.shaped.omega, c.robot.trackWidth);
       this.wheelCmd = { L: w2.vL, R: w2.vR };
       this.paint.setValve(act.valve, this.t);
+      this.paint.duty = act.duty ?? 1;
+      this.valveDuty = act.duty ?? 1;
       if (this.exec.atHome) {
         this.state = 'PAUSED';
         this.paint.setValve(false, this.t);
@@ -1292,7 +1310,7 @@ export class Simulator {
         valveOpen: this.paint.valveCmd,
         pumpOn: this.paint.pumpOn,
         tankL: this.tankEst,
-        flowLmin: this.paint.valveCmd ? nozzleFlow(c, this.pressureMeas) * 60_000 : 0,
+        flowLmin: this.paint.valveCmd ? nozzleFlow(c, this.pressureMeas) * this.valveDuty * 60_000 : 0,
       },
       battery: { volt: this.voltMeas, soc: this.soc, powerW: this.powerW },
       ctrl: this.ctrlTelemetry(),

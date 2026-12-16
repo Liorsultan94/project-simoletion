@@ -1,5 +1,6 @@
 import type { XrayData } from '../three/XrayCallouts';
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { wetPatches } from '@fm/sim';
 import { TRACK_FADE_S, useApp } from '../store';
 import { useActiveField } from '../store/field';
 import { t } from '../i18n';
@@ -170,6 +171,7 @@ export function MapScreen() {
   };
 
   const simSite = useMemo(() => (isSim ? simGround(config) : null), [isSim, config]);
+  const simWet = useMemo(() => (isSim ? wetPatches(config) : null), [isSim, config]);
   // live values for the X-ray robot's callouts in 3D (robot-side telemetry only)
   const xrayData = useMemo<XrayData | null>(() => (tel ? {
     fix: tel.gnss.fix, hAcc: tel.gnss.hAcc, numSV: tel.gnss.numSV, rateHz: config.control.rateHz,
@@ -213,6 +215,7 @@ export function MapScreen() {
         },
         guide: true,
         ground: simSite,
+        wet: simWet,
         tracks: { pts: tracks, now: tel?.t ?? 0, fadeS: TRACK_FADE_S, halfTrack: config.robot.trackWidth / 2 },
         spraying: !!tel?.paint.valveOpen && (tel?.paint.flowLmin ?? 0) > 0,
         t: tel?.t ?? 0,
@@ -433,6 +436,7 @@ export function MapScreen() {
           <Stadium3D
             field={field} frame={fieldFrame} pose={pose} truth={tel?.truth ?? null} look={look} layers={layers} live paintVersion={paintVersion}
             site={simSite}
+            wet={simWet}
             tracks={{ pts: tracks, now: tel?.t ?? 0, fadeS: TRACK_FADE_S, halfTrack: config.robot.trackWidth / 2 }}
             spraying={!!tel?.paint.valveOpen && (tel?.paint.flowLmin ?? 0) > 0}
             onFail={() => setViewMode('2d')}

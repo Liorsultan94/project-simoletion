@@ -216,3 +216,45 @@ export function siteMesh(poly: ReadonlyArray<Vec2>, mat: THREE.Material): THREE.
   m.receiveShadow = true;
   return m;
 }
+
+/**
+ * Simulator only: wet patches of the grass (decision 69) as soft dark decals lying on the turf,
+ * with a faint sheen of water. One shared radial texture.
+ */
+export function wetMeshes(patches: ReadonlyArray<{ x: number; y: number; r: number }>): THREE.Group {
+  const g = new THREE.Group();
+  if (!patches.length) return g;
+  const cv = document.createElement('canvas');
+  cv.width = cv.height = 128;
+  const ctx = cv.getContext('2d')!;
+  // an alpha map is read from the green channel: grey on black, soft all the way to the rim
+  ctx.fillStyle = '#000';
+  ctx.fillRect(0, 0, 128, 128);
+  const grad = ctx.createRadialGradient(64, 64, 0, 64, 64, 63);
+  grad.addColorStop(0, 'rgb(105,105,105)');
+  grad.addColorStop(0.5, 'rgb(70,70,70)');
+  grad.addColorStop(1, 'rgb(0,0,0)');
+  ctx.fillStyle = grad;
+  ctx.fillRect(0, 0, 128, 128);
+  const tex = new THREE.CanvasTexture(cv);
+  const mat = new THREE.MeshStandardMaterial({
+    color: 0x103a1e, alphaMap: tex, transparent: true, depthWrite: false, roughness: 0.35, metalness: 0,
+    // the field plane wins the depth test by a polygon offset (-1, -4): sit just above it and win in turn
+    polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -8,
+  });
+  const geo = new THREE.PlaneGeometry(2, 2);
+  for (const p of patches) {
+    const m = new THREE.Mesh(geo, mat);
+    m.position.set(p.x, p.y, 0.004);
+    m.scale.set(p.r, p.r, 1);
+    m.receiveShadow = true;
+    m.renderOrder = 0;
+    g.add(m);
+  }
+  g.userData.dispose = () => {
+    geo.dispose();
+    mat.dispose();
+    tex.dispose();
+  };
+  return g;
+}

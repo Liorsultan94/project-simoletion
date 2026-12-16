@@ -24,6 +24,16 @@ export interface EkfOptions {
    * With the gyro bias in the state the spec's form is used again (decision 63).
    */
   noise?: 'step' | 'density';
+  /**
+   * Odometry error as a share of the distance driven (decision 69): wheel slip, e.g. on wet grass,
+   * makes the wheels turn further than the robot moves. Adds (k·|v|)²·Δt to the position noise.
+   */
+  slipFrac?: number;
+  /**
+   * After this many good fixes (≤ 3 cm) in a row fail the gate, the filter has lost the robot rather
+   * than the fixes being wrong: it widens its position uncertainty and takes the fix (decision 69).
+   */
+  recoverFixes?: number;
 }
 
 interface Snap {
@@ -46,6 +56,8 @@ export interface EkfStatus {
   d2: number;
   accepted: number;
   rejected: number;
+  /** Times the filter widened to take good fixes again after a run of rejections (decision 69). */
+  recovered: number;
   headingInit: boolean;
 }
 
@@ -66,11 +78,13 @@ export class PoseEKF {
   P: M4;
   t = 0;
   private hist: Snap[] = [];
-  readonly status: EkfStatus = { sigmaX: 0, sigmaY: 0, sigmaTheta: 0, innov: 0, d2: 0, accepted: 0, rejected: 0, headingInit: false };
+  readonly status: EkfStatus = { sigmaX: 0, sigmaY: 0, sigmaTheta: 0, innov: 0, d2: 0, accepted: 0, rejected: 0, recovered: 0, headingInit: false };
   private initPos = false;
   private headStart: Vec2 | null = null;
   private headOdo = 0;
   private still = 0;
+  /** Good fixes gated out in a row. */
+  private rejectRun = 0;
 
   constructor(
     start: Pose,
@@ -125,7 +139,7 @@ export class PoseEKF {
     // F = I + [ ∂x/∂θ = −v dt sinθ, ∂y/∂θ = v dt cosθ, ∂θ/∂b = −dt (moving) ]
     const F = [1, 0, -v * dt * sn, 0, 0, 1, v * dt * c, 0, 0, 0, 1, still ? 0 : -dt, 0, 0, 0, 1];
     const step = (this.o.noise ?? 'step') === 'step';
-    const q = this.o.sigmaV ** 2 * (step ? dt * dt : dt);
+    const q = this.o.sigmaV ** 2 * (step ? dt * dt : dt) + ((this.o.slipFrac ?? 0) * v) ** 2 * dt;
     const qt = still ? 0 : this.o.sigmaOmega ** 2 * (step ? dt * dt : dt);
     const qb = (this.o.biasWalk ?? 2e-4) ** 2 * dt;
     const P = mul(mul(F, this.P), transpose(F));
@@ -237,8 +251,19 @@ export class PoseEKF {
     this.status.d2 = d2;
     if (d2 > this.o.gate) {
       this.status.rejected++;
-      return false;
+      const good = hAcc <= 0.03;
+      this.rejectRun = good ? this.rejectRun + 1 : 0;
+      if (!good || !this.o.recoverFixes || this.rejectRun < this.o.recoverFixes) return false;
+      // a run of good fixes that all disagree: the estimate drifted (wheel slip), not the receiver.
+      // Widen the position uncertainty to the size of the miss and take this fix.
+      this.rejectRun = 0;
+      this.status.recovered++;
+      const grow = r[0] * r[0] + r[1] * r[1] + hAcc * hAcc;
+      this.P[I(0, 0)] = this.P[I(0, 0)]! + grow;
+      this.P[I(1, 1)] = this.P[I(1, 1)]! + grow;
+      return this.correct(z, hAcc);
     }
+    this.rejectRun = 0;
     this.status.accepted++;
     // K = PHᵀ S⁻¹ (4×2)
     const K = PH.map((row) => [row[0]! * Si[0]![0]! + row[1]! * Si[1]![0]!, row[0]! * Si[0]![1]! + row[1]! * Si[1]![1]!]);

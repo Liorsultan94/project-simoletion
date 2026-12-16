@@ -66,6 +66,24 @@ describe('planner (spec ch. 10)', () => {
     expect(plan.totalTransitLen).toBeLessThan(plan.totalPaintLen);
   });
 
+  it('turns on the spot where one line ends and the next begins, instead of looping round (decision 67)', () => {
+    const c = cfg();
+    const f = buildField('futsal');
+    const plan = planMission(f, { x: -1, y: -1, theta: 0 }, { ...opts(c), turnR: c.robot.trackWidth / 2 });
+    const joined = plan.items.filter((it) => it.joinPrev);
+    expect(joined.length).toBeGreaterThan(0);
+    plan.items.forEach((it, i) => {
+      if (!it.joinPrev) return;
+      const prev = plan.items[i - 1]!;
+      expect(prev.joinNext).toBe(true);
+      const end = new Path(prev.segs).end.p;
+      const start = new Path(it.segs).start.p;
+      expect(Math.hypot(end.x - start.x, end.y - start.y)).toBeLessThan(0.02);
+    });
+    // without the smooth planner (straight transits, the spec's default) nothing is joined
+    expect(planMission(f, { x: -1, y: -1, theta: 0 }, opts(c)).items.some((it) => it.joinPrev)).toBe(false);
+  });
+
   it('refuses to plan without a field or an origin', () => {
     const sim = new Simulator({ config: cfg(), start: { x: 0, y: 0, theta: 0 } });
     sim.runFor(0.6);
