@@ -20,6 +20,7 @@ import { SegPill } from '../components/SegPill';
 import { useWide } from '../hooks/useMedia';
 import { screenToWorld, zoomAt, type Camera } from '../canvas/camera';
 import { paintLayer } from '../canvas/paintLayer';
+import { ghostTour, tourSeconds } from '../canvas/ghostTour';
 import { fitCamera, fitPoints, renderScene, simGround, type Layers, type Viewport } from '../canvas/scene2d';
 import { drawOverlay } from '../canvas/overlay';
 import type { EngView } from '../canvas/engineer2d';
@@ -41,6 +42,7 @@ export function MapScreen() {
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const camRef = useRef<Camera>({ cx: 0, cy: 0, scale: 10 });
   const vpRef = useRef<Viewport>({ w: 0, h: 0, dpr: 1 });
+  const ghostRef = useRef<number | null>(null);
   const fitted = useRef<unknown>(null);
   const frame = useRef(0);
   const [layers, setLayers] = useState<Layers>({
@@ -204,6 +206,7 @@ export function MapScreen() {
       const ctx = c?.getContext('2d');
       if (!c || !ctx || vpRef.current.w === 0) return;
       renderScene(ctx, camRef.current, vpRef.current, {
+        ghost: ghostRef.current,
         field: drawField, frame: fieldFrame, robot: pose, truth: tel?.truth ?? null, trail: scanning ? null : trail, paint: paintLayer, plan, planIndex, sigma: tel?.ekf ? Math.max(tel.ekf.sigmaX, tel.ekf.sigmaY) : undefined, look, layers: eng ? { ...layers, engineer: true } : layers, highlight,
         zones, zoneDraft,
         obstacles: tel?.truth?.obstacles ?? null,
@@ -224,6 +227,30 @@ export function MapScreen() {
       drawOverlay(ctx, camRef.current, vpRef.current);
     });
   }, [drawField, fieldFrame, layers, highlight, trail, tracks, plan, planIndex, site, scanBoundary, scanning, tel?.ekf?.sigmaX, paintVersion, pose.x, pose.y, pose.theta, tel?.truth, look.state, look.tank, config, engView, tel?.truth?.obstacles, tel?.range, zones, zoneDraft]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // plan preview (decision 70): once a plan waits to start, a see-through robot drives it in a loop
+  const previewing = !!plan?.items.length && planIndex < 0 && (tel?.state === 'PLANNED' || tel?.state === 'READY');
+  const drawRef = useRef(draw);
+  drawRef.current = draw;
+  useEffect(() => {
+    if (!previewing || !plan || window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) return;
+    const T = tourSeconds(ghostTour(plan));
+    const HOLD = 1.5;
+    const t0 = performance.now();
+    let id = 0;
+    const tick = (now: number) => {
+      const t = ((now - t0) / 1000) % (T + HOLD);
+      ghostRef.current = Math.min(1, t / T);
+      drawRef.current();
+      id = requestAnimationFrame(tick);
+    };
+    id = requestAnimationFrame(tick);
+    return () => {
+      cancelAnimationFrame(id);
+      ghostRef.current = null;
+      drawRef.current();
+    };
+  }, [previewing, plan]);
 
   const fit = useCallback(() => {
     const narrow = vpRef.current.w < 600;

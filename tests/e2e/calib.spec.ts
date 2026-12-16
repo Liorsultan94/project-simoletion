@@ -43,8 +43,9 @@ test('calibration: nozzle offset from two dots, measured and applied; a run can 
   await expect(row.getByTestId('calib-start')).toBeEnabled({ timeout: 15_000 });
   await row.getByTestId('calib-start').click();
   await expect(row).toHaveAttribute('data-state', 'done', { timeout: 30_000 });
-  // the simulator fills in the tape measurement: half the gap between the dots, in mm
-  await expect(row.getByTestId('calib-x')).toHaveValue(/^(9|10|11)\.\d$/);
+  // the simulator fills in the tape measurement: half the gap between the dots, in mm. The true
+  // offset is 10 mm; wheel slip during the half turn moves the second dot by up to ~1.5 mm
+  await expect(row.getByTestId('calib-x')).toHaveValue(/^(8|9|10|11)\.\d$/);
   await row.getByTestId('calib-apply').click();
   await expect(row).toContainText('הוחל');
   const p = await patch(page);

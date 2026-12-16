@@ -5,6 +5,7 @@ import { drawStadium, stadiumGeom } from './stadium2d';
 import { drawRobot, type RobotLook } from './robot2d';
 import type { PaintLayer } from './paintLayer';
 import { drawEngineer, type EngView } from './engineer2d';
+import { ghostTour, tourAt } from './ghostTour';
 
 export interface Viewport {
   w: number;
@@ -41,6 +42,8 @@ export interface Scene {
   /** The robot's mission plan (field frame) and the item being worked on. */
   plan?: MissionPlan | null;
   planIndex?: number;
+  /** Plan preview (decision 70): where the preview robot is along the planned drive, 0..1. */
+  ghost?: number | null;
   /** EKF position uncertainty (1σ, m): a 2σ ring around the robot. */
   sigma?: number;
   look: RobotLook;
@@ -630,7 +633,10 @@ export function renderScene(ctx: CanvasRenderingContext2D, cam: Camera, vp: View
     }
     if (scene.layers.furniture) drawFurniture(ctx, cam, scene);
     if (scene.layers.plan) {
-      if (scene.plan && scene.plan.items.length) drawRoute(ctx, cam, scene, scene.plan, scene.planIndex ?? -1);
+      if (scene.plan && scene.plan.items.length) {
+        drawRoute(ctx, cam, scene, scene.plan, scene.planIndex ?? -1);
+        if (scene.ghost != null) drawGhostTour(ctx, cam, vp, scene, scene.plan, scene.ghost);
+      }
       else if (!scene.guide) drawLines(ctx, cam, scene, 'plan');
     }
     if (scene.highlight?.size) drawHighlight(ctx, cam, scene);
@@ -842,6 +848,55 @@ function drawRoute(ctx: CanvasRenderingContext2D, cam: Camera, scene: Scene, pla
   });
   ctx.globalAlpha = 1;
   ctx.restore();
+}
+
+/**
+ * Plan preview (decision 70): a see-through robot drives the planned route, and the lines it has
+ * passed light up, so the order and the turns can be seen before anything is sprayed.
+ */
+function drawGhostTour(ctx: CanvasRenderingContext2D, cam: Camera, vp: Viewport, scene: Scene, plan: MissionPlan, f: number): void {
+  const tour = ghostTour(plan);
+  if (tour.pts.length < 2) return;
+  const g = tourAt(tour, f);
+  const px = 1 / cam.scale;
+  const lw = Math.max(scene.field?.lineWidth ?? 0.1, 3 * px);
+  ctx.save();
+  ctx.translate(scene.frame.A.x, scene.frame.A.y);
+  ctx.rotate(scene.frame.alpha);
+  ctx.lineCap = 'round';
+  ctx.lineJoin = 'round';
+  ctx.strokeStyle = 'rgba(255, 255, 255, 0.92)';
+  ctx.shadowColor = 'rgba(255, 255, 255, 0.8)';
+  ctx.shadowBlur = 6;
+  ctx.lineWidth = lw;
+  ctx.beginPath();
+  let open = false;
+  for (let k = 1; k <= g.i + 1 && k < tour.pts.length; k++) {
+    const a = tour.pts[k - 1]!;
+    const b = k === g.i + 1 ? { ...g } : tour.pts[k]!;
+    if (!b.paint) {
+      open = false;
+      continue;
+    }
+    if (!open) ctx.moveTo(a.x, a.y);
+    ctx.lineTo(b.x, b.y);
+    open = true;
+  }
+  ctx.stroke();
+  ctx.restore();
+  const c = Math.cos(scene.frame.alpha);
+  const sn = Math.sin(scene.frame.alpha);
+  const pose = { x: scene.frame.A.x + c * g.x - sn * g.y, y: scene.frame.A.y + sn * g.x + c * g.y, theta: g.th + scene.frame.alpha };
+  // a soft halo so the preview robot is easy to follow even zoomed out
+  const R = Math.max(0.6, 11 * px);
+  const halo = ctx.createRadialGradient(pose.x, pose.y, 0, pose.x, pose.y, R);
+  halo.addColorStop(0, g.paint ? 'rgba(255, 255, 255, 0.75)' : 'rgba(125, 211, 252, 0.7)');
+  halo.addColorStop(1, 'rgba(125, 211, 252, 0)');
+  ctx.fillStyle = halo;
+  ctx.beginPath();
+  ctx.arc(pose.x, pose.y, R, 0, Math.PI * 2);
+  ctx.fill();
+  drawRobot(ctx, cam, vp, pose, scene.look, { ghost: true });
 }
 
 /** Sprayed paint tiles, placed in the field frame (A, α). */
