@@ -80,6 +80,42 @@ function ScoreRing({ n, of }: { n: number; of: number }) {
   );
 }
 
+/**
+ * A figure that counts up from zero once, keeping its decimals and unit ("99.2%", "1.8 cm").
+ * Text with more than one number (a time, 10:45) is shown as it is, and so is everything when
+ * motion is reduced.
+ */
+function CountText({ text }: { text: string }) {
+  const m = (text.match(/\d+(?:\.\d+)?/g) ?? []).length === 1 ? /^(\D*)(\d+(?:\.\d+)?)(.*)$/.exec(text) : null;
+  const target = m ? parseFloat(m[2]!) : 0;
+  const dec = m ? (m[2]!.split('.')[1] ?? '').length : 0;
+  const still = !m || target === 0 || !!window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+  const [k, setK] = useState(still ? 1 : 0);
+  useEffect(() => {
+    if (still) {
+      setK(1);
+      return;
+    }
+    let raf = 0;
+    const t0 = performance.now();
+    const tick = (now: number) => {
+      const f = Math.min(1, (now - t0) / 900);
+      setK(1 - Math.pow(1 - f, 3));
+      if (f < 1) raf = requestAnimationFrame(tick);
+    };
+    raf = requestAnimationFrame(tick);
+    return () => cancelAnimationFrame(raf);
+  }, [text, still]);
+  if (!m || k >= 1) return <>{text}</>;
+  return (
+    <>
+      {m[1]}
+      {(target * k).toFixed(dec)}
+      {m[3]}
+    </>
+  );
+}
+
 export function ResultsScreen() {
   const r = useApp((s) => s.results);
   const field = useActiveField();
@@ -190,7 +226,7 @@ export function ResultsScreen() {
             <div key={m.key} className={`metric ${v ? (v.ok ? 'ok' : 'bad') : ''}`}>
               <span className="name">{t(m.key)}</span>
               <span className="val num" dir="ltr">
-                {v ? v.text : '—'}
+                {v ? <CountText text={v.text} /> : '—'}
               </span>
               <span className="target">
                 {t('results.target')}: <b className="num">{m.target}</b>

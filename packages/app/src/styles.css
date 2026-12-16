@@ -228,7 +228,7 @@ main.screen { grid-area: main; position: relative; overflow: auto; min-height: 0
 .tel-empty { position: absolute; inset: 0; display: grid; place-items: center; font-size: 13px; color: var(--muted); text-align: center; padding: 0 12px; }
 
 /* ---------- page scaffolding ---------- */
-.page { max-width: 1100px; margin: 0 auto; padding: 18px 16px 28px; display: grid; gap: 16px; }
+.page { max-width: 1100px; margin: 0 auto; padding: 18px 16px 28px; display: grid; gap: 16px; grid-template-columns: minmax(0, 1fr); }
 .page-head { display: flex; align-items: flex-end; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
 .page-head h1 { font-size: 24px; font-weight: 750; letter-spacing: -0.02em; }
 .page-head p { color: var(--muted); font-size: 14px; margin-top: 2px; }
@@ -409,7 +409,7 @@ main.screen { grid-area: main; position: relative; overflow: auto; min-height: 0
 .chart-ph svg { position: absolute; inset: 0; width: 100%; height: 100%; }
 .chart-ph .t { position: absolute; top: 8px; inset-inline-start: 10px; font-size: 12.5px; color: var(--text-2); font-weight: 600; }
 
-.metrics { display: grid; gap: 10px; grid-template-columns: 1fr; }
+.metrics { display: grid; gap: 10px; grid-template-columns: repeat(2, minmax(0, 1fr)); }
 @media (min-width: 640px) { .metrics { grid-template-columns: 1fr 1fr; } }
 @media (min-width: 1000px) { .metrics { grid-template-columns: 1fr 1fr 1fr 1fr; } }
 .metric { background: var(--surface); border: 1px solid var(--line); border-radius: 14px; padding: 12px 14px; display: grid; gap: 6px; }
@@ -712,6 +712,17 @@ main.screen { grid-area: main; position: relative; overflow: auto; min-height: 0
 /* ---------- motion ---------- */
 main.screen > :not(.estop-banner) { animation: enter 0.24s ease both; }
 @keyframes enter { from { opacity: 0; transform: translateY(6px); } }
+/* cards on the content pages come in one after another, not all at once (task 35) */
+.page > .card, .metrics > .metric { animation: rise 0.42s cubic-bezier(0.2, 0.8, 0.2, 1) both; }
+@keyframes rise { from { opacity: 0; transform: translateY(10px); } }
+.page > .card:nth-child(2), .metrics > .metric:nth-child(1) { animation-delay: 40ms; }
+.page > .card:nth-child(3), .metrics > .metric:nth-child(2) { animation-delay: 80ms; }
+.page > .card:nth-child(4), .metrics > .metric:nth-child(3) { animation-delay: 120ms; }
+.page > .card:nth-child(5), .metrics > .metric:nth-child(4) { animation-delay: 160ms; }
+.page > .card:nth-child(6), .metrics > .metric:nth-child(5) { animation-delay: 200ms; }
+.page > .card:nth-child(n + 7), .metrics > .metric:nth-child(n + 6) { animation-delay: 240ms; }
+@media (prefers-reduced-motion: reduce) { .page > .card, .metrics > .metric { animation: none; } }
+@media print { .page > .card, .metrics > .metric { animation: none; } }
 .btn, .tab, .float-btn, .seg button, .layer-pill { transition: background 0.15s, color 0.15s, transform 0.08s, box-shadow 0.15s; }
 .btn:active:not(:disabled), .float-btn:active, .tab:active { transform: scale(0.97); }
 .tab svg { transition: transform 0.2s; }
@@ -894,8 +905,8 @@ button.fault.on .switch::after { inset-inline-start: auto; inset-inline-end: 2px
 .score p { margin: 0; }
 .score-num { font-size: 34px; font-weight: 800; min-width: 84px; height: 84px; border-radius: 50%; display: grid; place-items: center; border: 6px solid var(--green); color: var(--green-ink); }
 .score.bad .score-num { border-color: var(--amber); color: var(--amber-ink); }
-.results-grid { display: grid; gap: 14px; grid-template-columns: 1fr; margin-top: 14px; }
-@media (min-width: 1000px) { .results-grid { grid-template-columns: 1fr 1fr; } }
+.results-grid { display: grid; gap: 14px; grid-template-columns: minmax(0, 1fr); margin-top: 14px; }
+@media (min-width: 1000px) { .results-grid { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); } }
 .results-grid > * { min-width: 0; }
 .results-grid .card h2 { margin-bottom: 2px; }
 .muted.sm { font-size: 12.5px; margin: 0 0 10px; }
@@ -957,7 +968,7 @@ button.fault.on .switch::after { inset-inline-start: auto; inset-inline-end: 2px
   .metric .val { font-size: 17px; }
   .metric .target { font-size: 10.5px; }
   .metric .badge { font-size: 10px; padding: 1px 6px; }
-  .results-grid { grid-template-columns: 1fr 1fr; gap: 10px; margin-top: 0; }
+  .results-grid { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 10px; margin-top: 0; }
   .results-grid > :nth-child(-n + 2) { grid-column: 1 / -1; }
   .viz-canvas.line { height: auto; }
   .viz-canvas.map { width: 100%; height: auto; max-height: 100mm; object-fit: contain; }
@@ -1052,6 +1063,8 @@ button.fault.on .switch::after { inset-inline-start: auto; inset-inline-end: 2px
   [data-theme='dark'] .viz-canvas { background: #f4f6f9; border-radius: 10px; }
   [data-theme='dark'] .viz-canvas.map { border-color: transparent; }
   [data-theme='dark'] .map-loading { background: var(--surface-2); }
+  /* the empty "custom field" tile: a dark well, not a light grey box */
+  [data-theme='dark'] .tpl .thumb:has(.thumb-icon) { background: var(--surface-3); box-shadow: inset 0 0 0 1px var(--line); }
   /* status tints: soft fills on a dark page */
   [data-theme='dark'] .chip.ok, [data-theme='dark'] .badge.ok, [data-theme='dark'] .checks li.ok { background: rgb(34 197 94 / 0.14); border-color: rgb(34 197 94 / 0.35); }
   [data-theme='dark'] .chip.warn, [data-theme='dark'] .badge.warn, [data-theme='dark'] .checks li.warn, [data-theme='dark'] .step .pin.b { background: rgb(245 158 11 / 0.14); border-color: rgb(245 158 11 / 0.4); }
@@ -1356,6 +1369,12 @@ main.screen:focus-visible { outline: 2px solid var(--accent); outline-offset: -2
 .logs-tabs { position: relative; align-self: start; justify-self: start; background: var(--surface-3); box-shadow: none; }
 .logs-tabs button { position: relative; z-index: 1; display: inline-flex; align-items: center; gap: 6px; height: 36px; padding: 0 16px; font-size: 13.5px; }
 .logs-tabs button[aria-selected='true'] { background: transparent; color: #fff; }
+/* phones: three labels on one line each; the icons go, the words stay */
+@media (max-width: 480px) {
+  .logs-tabs { justify-self: stretch; }
+  .logs-tabs button { flex: 1; justify-content: center; white-space: nowrap; padding: 0 8px; font-size: 13px; }
+  .logs-tabs button svg { display: none; }
+}
 .seg-plain { background: var(--surface-3); box-shadow: none; }
 .logs-grid { display: grid; gap: 16px; align-items: start; }
 @media (min-width: 1180px) { .logs-grid { grid-template-columns: minmax(0, 2.2fr) minmax(280px, 1fr); } .events-card { position: sticky; top: 12px; } }

@@ -23,7 +23,7 @@ export function FieldPreview({ field, className, pad = 10, label }: { field: Fie
       const vp = { w: r.width, h: r.height, dpr };
       if (!field) {
         ctx.setTransform(1, 0, 0, 1, 0, 0);
-        ctx.fillStyle = '#e9eef2';
+        ctx.fillStyle = getComputedStyle(c).getPropertyValue('--surface-3').trim() || '#e9eef2';
         ctx.fillRect(0, 0, c.width, c.height);
         return;
       }
@@ -36,7 +36,10 @@ export function FieldPreview({ field, className, pad = 10, label }: { field: Fie
     draw();
     const ro = new ResizeObserver(draw);
     ro.observe(c);
-    return () => ro.disconnect();
+    // the empty box takes the theme's colour, so redraw when the theme changes
+    const mo = new MutationObserver(draw);
+    if (!field) mo.observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme'] });
+    return () => { ro.disconnect(); mo.disconnect(); };
   }, [field, pad]);
 
   // without a label it is decoration (the button around it names it)

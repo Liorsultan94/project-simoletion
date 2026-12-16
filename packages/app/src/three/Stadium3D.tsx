@@ -161,6 +161,17 @@ export default function Stadium3D({ field, frame, pose, truth = null, look, laye
     }
   }, [live, tracks?.pts, tracks?.now, spraying]); // eslint-disable-line react-hooks/exhaustive-deps
 
+  // the finish (task 35): when the job is done, the camera pulls back to show the whole marked field
+  const lastState = useRef(look.state);
+  useEffect(() => {
+    const was = lastState.current;
+    lastState.current = look.state;
+    if (live && look.state === 'DONE' && (was === 'MARKING' || was === 'PAUSED') && preset !== 'broadcast' && preset !== 'xray') {
+      setPreset('broadcast');
+      engineRef.current?.setPreset('broadcast');
+    }
+  }, [look.state]); // eslint-disable-line react-hooks/exhaustive-deps
+
   const choose = (p: CamPreset) => {
     setPreset(p);
     engineRef.current?.setPreset(p);
