@@ -1,4 +1,4 @@
-import { routeAround, type FieldDef, type FieldFrame, type Furniture, type MissionPlan, type Pose, type Primitive, type SiteRect, type Vec2, type Zone } from '@fm/core';
+import { dubins, Path, routeAround, type FieldDef, type FieldFrame, type Furniture, type MissionPlan, type Pose, type Primitive, type SiteRect, type Vec2, type Zone } from '@fm/core';
 import { applyWorldTransform, screenToWorld, type Camera } from './camera';
 import { getTextures, worldPattern } from './textures';
 import { drawStadium, stadiumGeom } from './stadium2d';
@@ -738,6 +738,22 @@ function drawRoute(ctx: CanvasRenderingContext2D, cam: Camera, scene: Scene, pla
   ctx.rotate(scene.frame.alpha);
   ctx.lineCap = 'round';
   let prev: Vec2 | null = null;
+  let prevTh = NaN;
+  // the smooth way the robot drives between lines (decision 66), as points to stroke
+  const smoothRoute = (a: Vec2, aTh: number, it: MissionPlan['items'][number]): Vec2[] | null => {
+    if (!plan.turnR || plan.zones?.length) return null;
+    const to = it.kind === 'dot' ? it.dot! : it.leadIn;
+    const head = Math.atan2(to.y - a.y, to.x - a.x);
+    const th0 = Number.isFinite(aTh) ? aTh : head;
+    const th1 = it.kind === 'dot' ? head : new Path(it.segs).start.theta;
+    const segs = dubins({ x: a.x, y: a.y, theta: th0 }, { x: to.x, y: to.y, theta: th1 }, plan.turnR);
+    if (!segs.length) return [a, to];
+    const p = new Path(segs);
+    const pts: Vec2[] = [];
+    for (let d = 0; d < p.length; d += 0.1) pts.push(p.at(d).p);
+    pts.push(to);
+    return pts;
+  };
   plan.items.forEach((it, i) => {
     const done = index >= 0 && i < index;
     if (prev) {
@@ -745,7 +761,7 @@ function drawRoute(ctx: CanvasRenderingContext2D, cam: Camera, scene: Scene, pla
       ctx.lineWidth = 1.5 * px;
       ctx.setLineDash([5 * px, 5 * px]);
       // the way the robot will drive: round any no-go zone (decision 57)
-      const path = plan.zones?.length ? routeAround(prev, it.leadIn, plan.zones, plan.zoneMargin ?? 0) : [prev, it.leadIn];
+      const path = smoothRoute(prev, prevTh, it) ?? (plan.zones?.length ? routeAround(prev, it.leadIn, plan.zones, plan.zoneMargin ?? 0) : [prev, it.leadIn]);
       ctx.beginPath();
       ctx.moveTo(path[0]!.x, path[0]!.y);
       for (const q of path.slice(1)) ctx.lineTo(q.x, q.y);
@@ -770,6 +786,7 @@ function drawRoute(ctx: CanvasRenderingContext2D, cam: Camera, scene: Scene, pla
         ctx.fill();
       }
     }
+    prevTh = it.kind === 'dot' ? NaN : new Path(it.segs).end.theta;
     prev = it.kind === 'dot' ? it.dot! : it.leadOut;
   });
   // numbered badges; skip ones that would sit on top of each other

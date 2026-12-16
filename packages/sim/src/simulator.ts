@@ -396,6 +396,7 @@ export class Simulator {
           aMax: c.limits.aMax,
           leadIn: c.control.leadInM,
           turnPenaltyS: c.planner.turnPenaltyS,
+          turnR: c.robot.trackWidth / 2,
           maxIter: c.planner.twoOptMaxIter,
           mergeTol: c.planner.mergeTolM,
           litresPerM: w * (c.paint.wetThicknessMm / 1000) * 1000,

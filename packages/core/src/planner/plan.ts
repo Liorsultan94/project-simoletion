@@ -4,6 +4,7 @@ import type { Pose } from '../geo/frames.js';
 import type { FieldDef, Primitive } from '../fields/types.js';
 import { arcSeg, lineSeg, Path, segAt, segFromPrimitive, type Seg } from './path.js';
 import { inZones, routeAround, routeLength, type Zone } from './zones.js';
+import { dubins } from './dubins.js';
 
 /** One thing to mark: a chain of lines/arcs painted without stopping, or a dot. Field frame. */
 export interface PlanItem {
@@ -39,6 +40,8 @@ export interface MissionPlan {
   zoneMargin?: number;
   /** Primitive ids left out because they run through a zone. */
   skippedIds?: string[];
+  /** Turning radius of the smooth transits (decision 66). */
+  turnR?: number;
 }
 
 export interface PlanOptions {
@@ -60,6 +63,11 @@ export interface PlanOptions {
   /** No-go zones (decision 57) and the clearance kept from them [m]. */
   zones?: Zone[];
   zoneMargin?: number;
+  /**
+   * Turning radius of the smooth transits [m] (decision 66: b/2). When given, a transit costs the
+   * time to drive its Dubins path (arcs at the curve speed); otherwise straight legs + turns on the spot.
+   */
+  turnR?: number;
 }
 
 const HEADING_TOL = (3 * Math.PI) / 180;
@@ -167,6 +175,21 @@ function endPose(it: PlanItem): Pose {
 
 /** Transit time from a pose to the start of an item: straight legs (round any no-go zones) + in-place turns. */
 function transitCost(from: Pose, to: Pose, o: PlanOptions): { s: number; d: number } {
+  if (o.turnR && !o.zones?.length) {
+    // the executor drives one smooth path (decision 66); a dot is reached head-on
+    const a = Number.isFinite(from.theta) ? from : { ...from, theta: Math.atan2(to.y - from.y, to.x - from.x) };
+    const b = Number.isFinite(to.theta) ? to : { ...to, theta: Math.atan2(to.y - from.y, to.x - from.x) };
+    if (Math.hypot(b.x - a.x, b.y - a.y) < 0.03 && Math.abs(wrapAngle(b.theta - a.theta)) < 0.1) return { s: 0, d: 0 };
+    const vArc = Math.min(o.vTransit, 0.8 * o.omegaMax * o.turnR);
+    let t = 0;
+    let d = 0;
+    for (const sg of dubins(a, b, o.turnR)) {
+      d += sg.len;
+      t += sg.len / (sg.kind === 'arc' ? vArc : o.vTransit);
+    }
+    // starting and stopping once
+    return { s: t + (o.aMax ? o.vTransit / o.aMax : 0), d };
+  }
   const pts = o.zones?.length ? routeAround(from, to, o.zones, o.zoneMargin ?? 0) : [from, to];
   const d = routeLength(pts);
   let turns = Math.max(0, pts.length - 2);
@@ -302,6 +325,7 @@ export function planMission(field: FieldDef, from: Pose, o: PlanOptions, now: ()
     estPaintL: paintLen * o.litresPerM + dots * o.litresPerDot,
     estEnergyWh: (o.avgPowerW * estTimeS) / 3600,
     planMs: now() - t0,
+    ...(o.turnR ? { turnR: o.turnR } : {}),
     ...(o.zones?.length ? { zones: o.zones, zoneMargin: o.zoneMargin ?? 0, skippedIds } : {}),
   };
 }

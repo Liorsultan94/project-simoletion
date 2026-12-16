@@ -3,9 +3,10 @@ import type { Vec2 } from '../math/vec2.js';
 import type { Pose } from '../geo/frames.js';
 import type { Config } from '../config/schema.js';
 import type { GnssFix } from '../protocol/messages.js';
-import { lineSeg, Path } from '../planner/path.js';
+import { lineSeg, Path, type Seg } from '../planner/path.js';
 import type { MissionPlan, PlanItem } from '../planner/plan.js';
 import { routeAround } from '../planner/zones.js';
+import { dubins } from '../planner/dubins.js';
 
 /** What the robot software knows each control tick (field frame). */
 export interface Sense {
@@ -49,6 +50,9 @@ export function kanayama(
 export function alignStep(eth: number, ka: number, omegaMax: number): number {
   return Math.max(-omegaMax, Math.min(omegaMax, ka * eth));
 }
+
+/** A hop to the next line shorter than this flows into painting it without a stop [m] (decision 66). */
+const MERGE_HOP_M = 4;
 
 type Phase =
   | { kind: 'turn'; target: number; next: Phase }
@@ -179,9 +183,9 @@ export class MissionExecutor {
       const r = this.phase;
       const d = Math.hypot(r.target.x - x.pose.x, r.target.y - x.pose.y);
       const align: Phase = { kind: 'turn', target: r.heading, next: r.next };
-      // short way back: reverse is not used (spec: forward only), so turn round and drive
+      // short way back: reverse is not used (spec: forward only), so loop round smoothly and drive
       if (d < 0.01) this.phase = align;
-      else this.phase = this.legs(x.pose, r.target, align);
+      else this.phase = this.smooth(x.pose, { ...r.target, theta: r.heading }, align) ?? this.legs(x.pose, r.target, align);
     }
     const ph = this.phase;
     const lim = c.limits;
@@ -223,7 +227,9 @@ export class MissionExecutor {
     const s0 = ph.kind === 'paint' ? ph.s0 : 0;
     const vr = Math.max(0, Math.min(vTop, 0.06 + Math.sqrt(2 * lim.aMax * Math.max(0, ph.s - s0)), Math.sqrt(2 * lim.aMax * Math.max(0, left))));
     const k = kanayama(x.pose, ref, Math.max(vr, left > 0.004 ? 0.03 : 0), c.control);
-    this.crossTrack = ph.kind === 'paint' ? k.ey : 0;
+    // on the approach of a merged hop (before the lead-in) the robot is still in transit
+    const approaching = ph.kind === 'paint' && ph.s < ph.sItem - c.control.leadInM;
+    this.crossTrack = ph.kind === 'paint' && !approaching ? k.ey : 0;
     this.track = { ref: { x: ref.p.x, y: ref.p.y, theta: ref.theta }, ex: k.ex, ey: k.ey, eth: k.eth, vr };
     const omega = Math.max(-lim.omegaMax, Math.min(lim.omegaMax, k.omega));
 
@@ -246,7 +252,7 @@ export class MissionExecutor {
     }
 
     // paint: spray gating (spec ch. 11.4, decision 1)
-    this.sub = path.at(ph.s).kappa !== 0 ? 'PAINT_ARC' : 'PAINT_LINE';
+    this.sub = approaching ? 'TRANSIT' : path.at(ph.s).kappa !== 0 ? 'PAINT_ARC' : 'PAINT_LINE';
     const sOn = ph.sOn - x.v * c.valve.openDelayS;
     const sOff = ph.sOff - x.v * c.valve.closeDelayS;
     const ok =
@@ -287,6 +293,8 @@ export class MissionExecutor {
   paintPath(): Path | null {
     const it = this.item;
     if (!it || it.kind === 'dot' || it.segs.length === 0 || this.phase?.kind !== 'paint') return null;
+    // still on the approach of a merged hop: paint landing now belongs to what came before
+    if (this.phase.s < this.phase.sItem - this.cfg().control.leadInM) return null;
     if (this.cachedFor !== it) {
       this.cachedFor = it;
       this.cachedPath = new Path(it.segs);
@@ -309,7 +317,30 @@ export class MissionExecutor {
     const target = it.kind === 'dot' ? it.dot! : it.leadIn;
     const d = Math.hypot(target.x - pose.x, target.y - pose.y);
     if (d < 0.03) return this.afterTransit(it, pose);
-    return this.legs(pose, target);
+    // arrive already facing along the item: the start tangent (a dot: the way we are going)
+    const heading = it.kind === 'dot' ? Math.atan2(target.y - pose.y, target.x - pose.x) : new Path(it.segs).start.theta;
+    const goal = { ...target, theta: heading };
+    // a short hop to the next line flows straight into painting it, without stopping (decision 66)
+    if (it.kind !== 'dot' && !this.plan.zones?.length) {
+      const hop = dubins(pose, goal, this.cfg().robot.trackWidth / 2);
+      const hopLen = hop.reduce((a, sg) => a + sg.len, 0);
+      if (hopLen < MERGE_HOP_M) return this.paintPhase(it, hop);
+    }
+    return this.smooth(pose, goal) ?? this.legs(pose, target);
+  }
+
+  /**
+   * One smooth forward drive from `pose` to `goal` (position and heading): the shortest path made of
+   * turns of radius b/2 and straights (Dubins, decision 66), the way a two-wheel robot moves between
+   * lines without stopping to turn on the spot. Null when no-go zones are set (those take straight
+   * legs round the zones).
+   */
+  private smooth(pose: Pose, goal: Pose, then?: Phase): Phase | null {
+    if (this.plan.zones?.length) return null;
+    const r = this.cfg().robot.trackWidth / 2;
+    const segs = dubins(pose, goal, r);
+    if (segs.length === 0) return then ?? null;
+    return { kind: 'transit', path: new Path(segs), s: 0, ...(then ? { then } : {}) };
   }
 
   /**
@@ -331,21 +362,18 @@ export class MissionExecutor {
 
   private afterTransit(it: PlanItem, _pose: Pose): Phase {
     if (it.kind === 'dot') return { kind: 'dot', until: Infinity, opened: false };
-    const c = this.cfg();
-    const lead = c.control.leadInM;
+    const paint = this.paintPhase(it, []);
+    return { kind: 'turn', target: new Path(it.segs).start.theta, next: paint };
+  }
+
+  /** Paint one item: [approach] + lead-in + the item + lead-out, one path followed without stopping. */
+  private paintPhase(it: PlanItem, approach: Seg[]): Extract<Phase, { kind: 'paint' }> {
+    const lead = this.cfg().control.leadInM;
     const first = new Path(it.segs);
-    const st = first.start;
-    const en = first.end;
-    const path = new Path([
-      lineSeg(it.leadIn, st.p),
-      ...it.segs,
-      lineSeg(en.p, it.leadOut),
-    ]);
+    const pre = approach.reduce((a, sg) => a + sg.len, 0);
+    const path = new Path([...approach, lineSeg(it.leadIn, first.start.p), ...it.segs, lineSeg(first.end.p, it.leadOut)]);
     const vItem = Math.min(this.vPaint, it.vPaint || this.vPaint);
-    return {
-      kind: 'turn',
-      target: st.theta,
-      next: { kind: 'paint', path, s: 0, s0: 0, sOn: lead, sOff: lead + it.length, sItem: lead, vItem, sprayedTo: lead },
-    };
+    const on = pre + lead;
+    return { kind: 'paint', path, s: 0, s0: 0, sOn: on, sOff: on + it.length, sItem: on, vItem, sprayedTo: on };
   }
 }
