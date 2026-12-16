@@ -63,6 +63,8 @@ export class Paint3D {
         const tex = new THREE.CanvasTexture(cv);
         tex.colorSpace = THREE.SRGBColorSpace;
         tex.anisotropy = 8;
+        // premultiplied, so shrunk (mipmapped) texels keep the paint's colour, not a grey edge
+        tex.premultiplyAlpha = true;
         const mat = new THREE.MeshStandardMaterial({
           map: tex,
           transparent: true,
@@ -72,6 +74,7 @@ export class Paint3D {
           polygonOffsetFactor: -4,
           polygonOffsetUnits: -8,
         });
+        paintLook(mat, w * this.res, h * this.res, w, h);
         const mesh = new THREE.Mesh(new THREE.PlaneGeometry(w * this.res, h * this.res), mat);
         // canvas y grows downwards from v1; above the dashed guides (0.012)
         mesh.position.set(this.u0 + (x + w / 2) * this.res, this.v1 - (y + h / 2) * this.res, 0.016);
@@ -142,4 +145,60 @@ export class Paint3D {
       ch.tex.dispose();
     }
   }
+}
+
+/**
+ * Makes the sprayed paint look like paint on grass, not a flat decal:
+ * - far away a 10 cm line covers part of a texel; its averaged alpha is lifted back up, so the
+ *   line stays solid instead of breaking into dashes;
+ * - the edge is ragged at the centimetre scale (a fan nozzle over uneven blades);
+ * - a few droplets of overspray sit just beside the line;
+ * - the blades show through: brightness and cover vary a little.
+ */
+function paintLook(mat: THREE.MeshStandardMaterial, wM: number, hM: number, wPx: number, hPx: number): void {
+  mat.onBeforeCompile = (sh) => {
+    sh.uniforms['uSize'] = { value: new THREE.Vector2(wM, hM) };
+    sh.uniforms['uPx'] = { value: new THREE.Vector2(wPx, hPx) };
+    sh.fragmentShader = sh.fragmentShader
+      .replace(
+        '#include <common>',
+        `#include <common>
+        uniform vec2 uSize;
+        uniform vec2 uPx;
+        float pHash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
+        float pNoise(vec2 p) {
+          vec2 i = floor(p); vec2 f = fract(p); f = f * f * (3.0 - 2.0 * f);
+          return mix(mix(pHash(i), pHash(i + vec2(1, 0)), f.x), mix(pHash(i + vec2(0, 1)), pHash(i + 1.0), f.x), f.y);
+        }`,
+      )
+      .replace(
+        '#include <map_fragment>',
+        `#include <map_fragment>
+        {
+          vec4 tx = sampledDiffuseColor;
+          vec2 m = vMapUv * uSize; // metres within this block
+          float n = pNoise(m * 70.0) * 0.6 + pNoise(m * 180.0) * 0.4; // 1.4 cm and 0.6 cm grain
+          float a = tx.a > 0.0 ? smoothstep(0.03 + 0.12 * n, 0.32, tx.a) : 0.0;
+          vec3 c = tx.a > 0.001 ? tx.rgb / tx.a : vec3(1.0);
+          // far off (a texel smaller than a screen pixel) a line keeps at least about a pixel's width,
+          // as in the 2D map: read a blurred copy and lift its faint edge
+          float foot = max(length(fwidth(vMapUv * uPx)), 1e-4);
+          float far = smoothstep(0.8, 2.5, foot);
+          if (far > 0.0) {
+            vec4 bl = texture2D(map, vMapUv, 1.0);
+            float ab = smoothstep(0.02, 0.18, bl.a) * far;
+            if (ab > a) { c = bl.a > 0.001 ? bl.rgb / bl.a : c; a = ab; }
+          }
+          // overspray: droplets where a blurred copy of the paint reaches past the line
+          float halo = texture2D(map, vMapUv, 3.0).a;
+          float drop = step(0.965, pHash(floor(m * 220.0))) * smoothstep(0.02, 0.12, halo) * (1.0 - a);
+          if (drop > 0.0) { c = mix(c, vec3(0.93), 0.5); a = max(a, 0.55 * drop); }
+          // the blades show through
+          float b = pNoise(m * 32.0);
+          c *= 0.96 + 0.1 * b;
+          a *= 0.88 + 0.12 * n;
+          diffuseColor = vec4(c, a);
+        }`,
+      );
+  };
 }

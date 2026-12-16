@@ -22,6 +22,7 @@ const PAINT_UPLOAD_MS = 600;
 import { paintLayer } from '../canvas/paintLayer';
 import { runOff } from '../canvas/scene2d';
 import { buildFurniture, disposeGroup } from './furniture3d';
+import { Clouds } from './clouds';
 import { buildGround, buildSurroundings, createSky, SUN_DIR, type Ground, type Surroundings } from './environment';
 import { XRAY_PARTS, type XrayPart, buildRobot, type Robot3D } from './robot3d';
 
@@ -98,6 +99,7 @@ export class StadiumEngine {
   private tracks: Tracks3D | null = null;
   private mist = new Mist3D();
   private sky: THREE.Object3D | null = null;
+  private clouds = new Clouds();
   private composer: EffectComposer | null = null;
   private gtao: GTAOPass | null = null;
   private surroundings: Surroundings | null = null;
@@ -191,6 +193,7 @@ export class StadiumEngine {
     const sky = createSky();
     this.scene.add(sky);
     this.sky = sky;
+    this.scene.add(this.clouds.group);
     // image-based lighting from the same sky
     this.pmrem = new THREE.PMREMGenerator(r);
     const envScene = new THREE.Scene();
@@ -814,6 +817,7 @@ export class StadiumEngine {
         this.dirty = true;
       }
     }
+    if (this.clouds.tick(now)) this.dirty = true;
     if (this.mist.on) {
       // the droplets move every frame while spraying
       this.mist.update(this.pose, now / 1000);
@@ -898,6 +902,8 @@ export class StadiumEngine {
 
   private applyQuality(): void {
     const q = this.quality;
+    // the clouds drift only where frames are cheap, and never for users who ask for less motion
+    this.clouds.moving = q >= 1 && !window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
     const dpr = window.devicePixelRatio || 1;
     const ratio = q >= 3 ? Math.min(dpr, 2) : q === 2 ? Math.min(dpr, this.mobile ? 1.25 : 1.5) : q === 1 ? 1 : 0.65;
     this.renderer.setPixelRatio(ratio);
@@ -942,6 +948,7 @@ export class StadiumEngine {
     sc.updateProjectionMatrix();
     this.sun.target.position.set(cx, cy, 0);
     this.sun.position.set(cx, cy, 0).addScaledVector(SUN_DIR, 400);
+    this.clouds.setCenter(cx, cy);
     this.sun.shadow.radius = full ? 3 : 4;
   }
 
@@ -966,6 +973,7 @@ export class StadiumEngine {
     this.siteMesh?.geometry.dispose();
     if (this.wetGroup) (this.wetGroup.userData.dispose as () => void)();
     this.mist.dispose();
+    this.clouds.dispose();
     clearTimeout(this.paintTimer);
     if (this.furniture) disposeGroup(this.furniture);
     this.surroundings?.dispose();
