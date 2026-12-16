@@ -106,6 +106,9 @@ export class StadiumEngine {
   private fieldKey = '';
   /** The pose drawn this frame (smoothed between telemetry frames). */
   private pose: Pose = { x: 0, y: 0, theta: 0 };
+  /** Pose and time of the last drawn frame, to roll the wheels by what moved since. */
+  private animFrom: { p: Pose; t: number; truth: Pose | null } | null = null;
+  private settleUntil = 0;
   private smooth = new PoseSmoother();
   private smoothTruth = new PoseSmoother();
   private hasTruth = false;
@@ -669,11 +672,18 @@ export class StadiumEngine {
     robot.group.rotation.set(0, 0, p.theta);
     robot.marker.position.set(p.x, p.y, 0);
     robot.marker.rotation.set(0, 0, p.theta);
-    if (this.ghost && this.hasTruth) {
-      const t = this.smoothTruth.at(now);
-      this.ghost.group.position.set(t.x, t.y, 0);
-      this.ghost.group.rotation.set(0, 0, t.theta);
+    const t = this.ghost && this.hasTruth ? this.smoothTruth.at(now) : null;
+    if (t) {
+      this.ghost!.group.position.set(t.x, t.y, 0);
+      this.ghost!.group.rotation.set(0, 0, t.theta);
     }
+    const from = this.animFrom;
+    if (from && now > from.t) {
+      const dt = (now - from.t) / 1000;
+      robot.animate(dt, ...travel(from.p, p));
+      if (t && from.truth) this.ghost!.animate(dt, ...travel(from.truth, t));
+    }
+    this.animFrom = { p, t: now, truth: t };
   }
 
   /** Camera pose for a preset (position, target). */
@@ -771,7 +781,10 @@ export class StadiumEngine {
       if (k >= 1) this.flight = null;
       this.dirty = true;
     }
-    if (this.smooth.moving(now) || this.smoothTruth.moving(now)) {
+    const moving = this.smooth.moving(now) || this.smoothTruth.moving(now);
+    // after a stop, keep drawing a moment so the body can settle on its suspension
+    if (moving) this.settleUntil = now + 900;
+    if (moving || now < this.settleUntil) {
       this.placeRobot(now);
       this.dirty = true;
     }
@@ -953,4 +966,13 @@ export class StadiumEngine {
     this.renderer.forceContextLoss();
     this.renderer.domElement.remove();
   }
+}
+
+/** Forward travel and turn between two poses (body frame of the first), for the wheel animation. */
+function travel(a: Pose, b: Pose): [number, number] {
+  const dx = b.x - a.x;
+  const dy = b.y - a.y;
+  const ds = dx * Math.cos(a.theta) + dy * Math.sin(a.theta);
+  const dth = Math.atan2(Math.sin(b.theta - a.theta), Math.cos(b.theta - a.theta));
+  return [ds, dth];
 }

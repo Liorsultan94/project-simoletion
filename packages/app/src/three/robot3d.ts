@@ -15,6 +15,12 @@ export interface Robot3D {
   setXray(on: boolean): void;
   /** Where each part's callout points, in the robot's own frame. */
   anchors: Record<XrayPart, THREE.Vector3>;
+  /**
+   * Moves the parts that follow the motion, for drawing only: the drive wheels roll, the caster
+   * swings round behind its pivot and the body rocks a little on its suspension when the robot
+   * speeds up, brakes or turns. ds is the forward travel and dth the turn since the last frame.
+   */
+  animate(dtS: number, ds: number, dth: number): void;
   dispose(): void;
 }
 
@@ -105,36 +111,39 @@ export function buildRobot(geo: RobotGeometry, opts: { ghost?: boolean } = {}): 
   group.add(ledBar);
 
   // ---- wheels (outside the shell), motor pods, caster
+  const wheels: THREE.Group[] = [];
   for (const sy of [1, -1]) {
     const yc = (sy * geo.trackWidth) / 2;
+    // everything that turns with the wheel, built round its own axle
+    const wheel = new THREE.Group();
+    wheel.position.set(0, yc, R);
+    wheels.push(wheel);
+    group.add(wheel);
     const tyre = new THREE.Mesh(new THREE.CylinderGeometry(R, R, 0.056, 40), rubber);
-    tyre.position.set(0, yc, R);
     tyre.castShadow = tyre.receiveShadow = true;
-    group.add(tyre);
+    wheel.add(tyre);
     // tread blocks
     const blocks = new THREE.InstancedMesh(new THREE.BoxGeometry(0.018, 0.05, 0.008), rubber, 28);
     const m = new THREE.Matrix4();
     for (let i = 0; i < 28; i++) {
       const a = (i / 28) * Math.PI * 2;
       m.makeRotationY(-a);
-      m.setPosition(Math.sin(a) * (R + 0.003), yc, R + Math.cos(a) * (R + 0.003));
+      m.setPosition(Math.sin(a) * (R + 0.003), 0, Math.cos(a) * (R + 0.003));
       blocks.setMatrixAt(i, m);
     }
     blocks.castShadow = true;
-    group.add(blocks);
+    wheel.add(blocks);
     const hub = new THREE.Mesh(new THREE.CylinderGeometry(R * 0.55, R * 0.55, 0.06, 28), orange);
-    hub.position.set(0, yc, R);
-    group.add(hub);
+    wheel.add(hub);
     const cap = new THREE.Mesh(new THREE.CylinderGeometry(R * 0.2, R * 0.2, 0.066, 16), metal);
-    cap.position.set(0, yc, R);
-    group.add(cap);
+    wheel.add(cap);
     // spokes on the outer face
     for (let k = 0; k < 5; k++) {
       const a = (k / 5) * Math.PI * 2;
       const sp = new THREE.Mesh(new THREE.BoxGeometry(0.012, 0.064, R * 0.62), metal);
-      sp.position.set(Math.sin(a) * R * 0.28, yc, R + Math.cos(a) * R * 0.28);
+      sp.position.set(Math.sin(a) * R * 0.28, 0, Math.cos(a) * R * 0.28);
       sp.rotation.y = a;
-      group.add(sp);
+      wheel.add(sp);
     }
     // motor pod
     const pod = new THREE.Mesh(new THREE.CylinderGeometry(0.04, 0.04, 0.08, 20), dark);
@@ -142,13 +151,29 @@ export function buildRobot(geo: RobotGeometry, opts: { ghost?: boolean } = {}): 
     group.add(pod);
   }
 
+  // swivel caster: the fork turns on a vertical pin and the small wheel trails behind it
   const cx = geo.casterOffsetX;
+  const CR = 0.035;
+  const swivel = new THREE.Group();
+  swivel.position.set(cx, 0, 0);
+  group.add(swivel);
+  const pin = new THREE.Mesh(new THREE.CylinderGeometry(0.008, 0.008, 0.03, 10), metal);
+  pin.rotation.x = Math.PI / 2;
+  pin.position.set(cx, 0, zBot - 0.005);
+  group.add(pin);
   const fork = new THREE.Mesh(new THREE.BoxGeometry(0.03, 0.05, 0.05), metal);
-  fork.position.set(cx, 0, 0.05);
-  group.add(fork);
-  const cw = new THREE.Mesh(new THREE.CylinderGeometry(0.035, 0.035, 0.025, 20), rubber);
-  cw.position.set(cx - 0.015, 0, 0.035);
-  group.add(cw);
+  fork.position.set(-0.008, 0, 0.05);
+  swivel.add(fork);
+  const casterWheel = new THREE.Group();
+  casterWheel.position.set(-0.015, 0, CR);
+  swivel.add(casterWheel);
+  const cw = new THREE.Mesh(new THREE.CylinderGeometry(CR, CR, 0.025, 20), rubber);
+  casterWheel.add(cw);
+  const cwHub = new THREE.Mesh(new THREE.CylinderGeometry(CR * 0.45, CR * 0.45, 0.028, 12), metal);
+  casterWheel.add(cwHub);
+  const cwMark = new THREE.Mesh(new THREE.BoxGeometry(0.008, 0.029, 0.02), orange);
+  cwMark.position.set(0, 0, CR * 0.6);
+  casterWheel.add(cwMark);
 
   // ---- paint tank: translucent HDPE with a visible white fill level
   const tx = X0 + 0.34;
@@ -354,9 +379,74 @@ export function buildRobot(geo: RobotGeometry, opts: { ghost?: boolean } = {}): 
   marker.add(arrow);
   marker.renderOrder = 4;
 
+  // The sprung body: everything but the wheels, the caster and the contact shadow rocks about
+  // the axle line, a little, as on a real chassis.
+  const body = new THREE.Group();
+  body.position.set(0, 0, R);
+  const unsprung = new Set<THREE.Object3D>([...wheels, swivel, contact]);
+  for (const c of [...group.children]) {
+    if (unsprung.has(c)) continue;
+    group.remove(c);
+    c.position.z -= R;
+    body.add(c);
+  }
+  group.add(body);
+
+  // motion state for animate()
+  let casterYaw = 0;
+  let vF = 0; // filtered forward speed [m/s]
+  let wF = 0; // filtered yaw rate [rad/s]
+  let pitch = 0, pitchRate = 0, roll = 0, rollRate = 0;
+  const WN = 11; // body natural frequency [rad/s]
+  const ZETA = 0.32;
+  const K_PITCH = 0.03; // rad per m/s² (nose dips on braking)
+  const K_ROLL = 0.035; // rad per m/s² of side acceleration
+  const MAX_TILT = 0.035;
+
   return {
     group,
     marker,
+    animate(dtS, ds, dth) {
+      if (!(dtS > 0) || dtS > 0.5) return;
+      // a jump (robot placed somewhere new) is not motion
+      if (Math.abs(ds) > 0.6 || Math.abs(dth) > 1.2) return;
+      const b = geo.trackWidth;
+      wheels[0]!.rotation.y += (ds - (dth * b) / 2) / R; // left
+      wheels[1]!.rotation.y += (ds + (dth * b) / 2) / R; // right
+      // the caster pin moves with (ds, dth·cx) in the body frame; the wheel trails that direction
+      const px = ds;
+      const py = dth * cx;
+      const dp = Math.hypot(px, py);
+      if (dp > 1e-5) {
+        const target = Math.atan2(py, px);
+        let e = target - casterYaw;
+        e = Math.atan2(Math.sin(e), Math.cos(e));
+        casterYaw += e * Math.min(1, dp / 0.04); // turns round within a few cm of travel, like a real caster
+        swivel.rotation.z = casterYaw;
+        const along = px * Math.cos(casterYaw) + py * Math.sin(casterYaw);
+        casterWheel.rotation.y += along / CR;
+      }
+      // body sway from the filtered speed and turn rate
+      if (ghost) return;
+      const a = Math.min(1, dtS / 0.15);
+      const vPrev = vF;
+      vF += (ds / dtS - vF) * a;
+      wF += (dth / dtS - wF) * a;
+      const accel = (vF - vPrev) / dtS;
+      const side = vF * wF;
+      const clamp = (x: number) => Math.max(-MAX_TILT, Math.min(MAX_TILT, x));
+      const tp = clamp(K_PITCH * accel);
+      const tr = clamp(-K_ROLL * side);
+      const steps = Math.ceil(dtS / 0.008);
+      const h = dtS / steps;
+      for (let i = 0; i < steps; i++) {
+        pitchRate += (-WN * WN * (pitch - tp) - 2 * ZETA * WN * pitchRate) * h;
+        pitch += pitchRate * h;
+        rollRate += (-WN * WN * (roll - tr) - 2 * ZETA * WN * rollRate) * h;
+        roll += rollRate * h;
+      }
+      body.rotation.set(roll, pitch, 0);
+    },
     setLook(color, level, spraying) {
       const c = new THREE.Color(color);
       led.color.copy(c);
@@ -366,7 +456,7 @@ export function buildRobot(geo: RobotGeometry, opts: { ghost?: boolean } = {}): 
       const f = Math.max(0.02, Math.min(1, level));
       const h = (th - 0.01) * f;
       paint.scale.set(1, h, 1);
-      paint.position.set(tx, 0, zTop + 0.005 + h / 2);
+      paint.position.set(tx, 0, zTop + 0.005 + h / 2 - R); // in the sprung body, whose origin is on the axle
       spray.visible = spraying;
     },
     setXray(on) {
