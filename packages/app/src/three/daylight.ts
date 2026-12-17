@@ -49,9 +49,25 @@ const smooth = (a: number, b: number, x: number) => {
 };
 const lerpC = (a: number, b: number, t: number) => new THREE.Color(a).lerp(new THREE.Color(b), t);
 
-/** The local hour to show: the device clock in daylight; at night the usual afternoon look. */
+/** The robot works in Israel: "now" is Israel time (summer time included), whatever the device's time zone. */
+export const TIME_ZONE = 'Asia/Jerusalem';
+
+/** The hour of the day in Israel at the moment d [h, fractional]. */
+export function israelHour(d = new Date()): number {
+  try {
+    const parts = new Intl.DateTimeFormat('en-GB', { timeZone: TIME_ZONE, hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).formatToParts(d);
+    const h = Number(parts.find((p) => p.type === 'hour')?.value);
+    const m = Number(parts.find((p) => p.type === 'minute')?.value);
+    if (Number.isFinite(h) && Number.isFinite(m)) return (h % 24) + m / 60;
+  } catch {
+    /* no time-zone data: fall back to the device clock */
+  }
+  return d.getHours() + d.getMinutes() / 60;
+}
+
+/** The hour to show: Israel time in daylight; at night the usual afternoon look. */
 export function autoHour(d = new Date()): number {
-  const h = d.getHours() + d.getMinutes() / 60;
+  const h = israelHour(d);
   return h >= FIRST_HOUR && h <= LAST_HOUR ? h : DEFAULT_HOUR;
 }
 

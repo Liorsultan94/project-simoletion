@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { autoHour, daylightAt, DEFAULT_HOUR, FIRST_HOUR, formatHour, LAST_HOUR } from './daylight';
+import { autoHour, daylightAt, DEFAULT_HOUR, FIRST_HOUR, formatHour, israelHour, LAST_HOUR } from './daylight';
 
 describe('time of day (decision 74)', () => {
   it('rises in the east, stands in the south at midday and sets in the west', () => {
@@ -37,10 +37,17 @@ describe('time of day (decision 74)', () => {
   });
 
   it('follows the clock in daylight and falls back to the afternoon at night', () => {
-    expect(autoHour(new Date(2026, 5, 1, 9, 30))).toBeCloseTo(9.5);
-    expect(autoHour(new Date(2026, 5, 1, 23, 0))).toBe(DEFAULT_HOUR);
-    expect(autoHour(new Date(2026, 5, 1, 4, 0))).toBe(DEFAULT_HOUR);
+    // Israel time, whatever the device's time zone: UTC+3 in summer, UTC+2 in winter
+    expect(autoHour(new Date(Date.UTC(2026, 5, 1, 6, 30)))).toBeCloseTo(9.5);
+    expect(autoHour(new Date(Date.UTC(2026, 11, 17, 8, 15)))).toBeCloseTo(10.25);
+    expect(autoHour(new Date(Date.UTC(2026, 5, 1, 20, 0)))).toBe(DEFAULT_HOUR); // 23:00 in Israel
+    expect(autoHour(new Date(Date.UTC(2026, 11, 17, 2, 0)))).toBe(DEFAULT_HOUR); // 4:00 in Israel
     expect(FIRST_HOUR).toBeLessThan(LAST_HOUR);
+  });
+
+  it('reads the hour in Israel across the summer-time change', () => {
+    expect(israelHour(new Date(Date.UTC(2026, 2, 26, 10, 0)))).toBeCloseTo(12); // winter, UTC+2
+    expect(israelHour(new Date(Date.UTC(2026, 2, 28, 10, 0)))).toBeCloseTo(13); // summer, UTC+3
   });
 
   it('writes the time as h:mm', () => {
