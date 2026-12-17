@@ -21,10 +21,12 @@ import type { TrackPoint } from '../store';
 const PAINT_UPLOAD_MS = 600;
 import { paintLayer } from '../canvas/paintLayer';
 import { runOff } from '../canvas/scene2d';
-import { buildFurniture, disposeGroup } from './furniture3d';
+import { buildFurniture, disposeGroup, flutterFlag } from './furniture3d';
 import { Clouds } from './clouds';
-import { buildGround, buildSurroundings, createSky, SUN_DIR, type Ground, type Surroundings } from './environment';
-import { XRAY_PARTS, type XrayPart, buildRobot, type Robot3D } from './robot3d';
+import { buildGround, buildSurroundings, createSky, grassUniforms, type Ground, type Surroundings } from './environment';
+import { daylightAt, DEFAULT_HOUR, WIND, type Daylight } from './daylight';
+import type { Sky } from 'three/addons/objects/Sky.js';
+import { XRAY_PARTS, type XrayPart, buildRobot, lightMode, type Robot3D } from './robot3d';
 
 /** Where the automatic 3D quality level is remembered on this device. */
 export const QUALITY_KEY = 'fm.3d.quality';
@@ -83,6 +85,11 @@ export class StadiumEngine {
   private fieldGroup = new THREE.Group();
   private ground: Ground | null = null;
   private furniture: THREE.Group | null = null;
+  private flags: THREE.Object3D[] = [];
+  private jobKey = '';
+  /** Small motion when nothing else moves: breeze, flags, the robot's lights (decisions 75, 76). */
+  private ambientAt = 0;
+  private ambientOn = true;
   private lines: Lines3D | null = null;
   private paint: Paint3D | null = null;
   private paintAt = 0;
@@ -98,7 +105,13 @@ export class StadiumEngine {
   private stadium: Stadium3D | null = null;
   private tracks: Tracks3D | null = null;
   private mist = new Mist3D();
-  private sky: THREE.Object3D | null = null;
+  private sky: Sky | null = null;
+  /** Time of day (decision 74): the sun's direction and the light that goes with it. */
+  private day: Daylight = daylightAt(DEFAULT_HOUR);
+  private hour = DEFAULT_HOUR;
+  private hemi!: THREE.HemisphereLight;
+  private envSky: Sky | null = null;
+  private envScene = new THREE.Scene();
   private clouds = new Clouds();
   private composer: EffectComposer | null = null;
   private gtao: GTAOPass | null = null;
@@ -196,19 +209,14 @@ export class StadiumEngine {
     this.scene.add(this.clouds.group);
     // image-based lighting from the same sky
     this.pmrem = new THREE.PMREMGenerator(r);
-    const envScene = new THREE.Scene();
-    const envSky = createSky();
-    envScene.add(envSky);
-    this.envRT = this.pmrem.fromScene(envScene, 0.02);
-    this.scene.environment = this.envRT.texture;
-    this.scene.environmentIntensity = 0.55;
-    envSky.geometry.dispose();
-    envSky.material.dispose();
+    this.envSky = createSky();
+    this.envScene.add(this.envSky);
     this.scene.fog = new THREE.FogExp2(0xc4d4e2, 0.0011);
 
     const hemi = new THREE.HemisphereLight(0xcfe3ff, 0x40562c, 0.45);
     hemi.position.set(0, 0, 1);
     this.scene.add(hemi);
+    this.hemi = hemi;
     this.sun = new THREE.DirectionalLight(0xfff0d8, 3.1);
     this.sun.castShadow = true;
     const sm = this.mobile ? 1024 : 4096;
@@ -218,6 +226,7 @@ export class StadiumEngine {
     this.sun.shadow.radius = 3;
     this.scene.add(this.sun, this.sun.target);
     this.scene.add(this.fieldGroup, this.mist.group);
+    this.applyDaylight();
 
     this.controls = new OrbitControls(this.camera, r.domElement);
     this.controls.enableDamping = true;
@@ -346,6 +355,12 @@ export class StadiumEngine {
     const key = `${field ? JSON.stringify([field.template, field.params, field.primitives.length]) : 'none'}|${frame.A.x},${frame.A.y},${frame.alpha}|${layers.grass}${layers.preview}${layers.plan}${layers.furniture}${layers.paint}${this.live}|${this.site ? this.site.map((p) => `${p.x.toFixed(2)},${p.y.toFixed(2)}`).join(';') : ''}|${this.wet ? this.wet.map((w) => `${w.x.toFixed(1)},${w.y.toFixed(1)}`).join(';') : ''}`;
     if (key === this.fieldKey) return;
     const fieldChanged = field !== this.field || frame !== this.frame;
+    // a different field is a new job: the robot starts it clean (decision 76)
+    const job = field ? JSON.stringify([field.template, field.params]) : '';
+    if (job !== this.jobKey) {
+      this.jobKey = job;
+      this.robot?.resetGrime();
+    }
     this.fieldKey = key;
     this.field = field;
     this.frame = frame;
@@ -360,6 +375,7 @@ export class StadiumEngine {
       this.fieldGroup.remove(this.furniture);
       disposeGroup(this.furniture);
       this.furniture = null;
+      this.flags = [];
     }
     if (this.lines) {
       this.fieldGroup.remove(this.lines.group);
@@ -458,6 +474,15 @@ export class StadiumEngine {
     if (field && layers.furniture) {
       this.furniture = buildFurniture(field.furniture);
       this.fieldGroup.add(this.furniture);
+      // flags fly downwind (the wind is in the world frame, the furniture in the field frame)
+      this.flags = [];
+      const down = Math.atan2(WIND.y, WIND.x) - frame.alpha;
+      this.furniture.traverse((o) => {
+        if (o.userData.flag) {
+          o.rotation.z = down;
+          this.flags.push(o);
+        }
+      });
     }
     if (field && layers.grass) {
       this.surroundings = buildSurroundings(field, onSoil);
@@ -672,7 +697,8 @@ export class StadiumEngine {
     }
     robot.group.visible = show;
     robot.marker.visible = show;
-    robot.setLook(stateColor(look.state), look.tank, look.state === 'MARKING');
+    robot.setLook(stateColor(look.state), look.tank, look.state === 'MARKING', lightMode(look.state));
+    if (!this.ambientOn) robot.pulse(null);
     ghost.group.visible = showTruth && !!truth;
     this.placeRobot(now);
     this.dirty = true;
@@ -818,6 +844,14 @@ export class StadiumEngine {
       }
     }
     if (this.clouds.tick(now)) this.dirty = true;
+    if (this.ambientOn && now - this.ambientAt >= (this.quality >= 3 ? 40 : 110)) {
+      this.ambientAt = now;
+      const tS = now / 1000;
+      grassUniforms.uWind.value.z = tS;
+      for (const f of this.flags) flutterFlag(f, tS);
+      this.robot?.pulse(tS);
+      this.dirty = true;
+    }
     if (this.mist.on) {
       // the droplets move every frame while spraying
       this.mist.update(this.pose, now / 1000);
@@ -850,6 +884,42 @@ export class StadiumEngine {
     else this.renderer.render(this.scene, this.camera);
     this.lastRendered = true;
     if (this.xray) this.reportXray();
+  }
+
+  /** Shows the scene at a local hour (decision 74). */
+  setHour(h: number): void {
+    if (Math.abs(h - this.hour) < 1e-3) return;
+    this.hour = h;
+    this.day = daylightAt(h);
+    this.applyDaylight();
+  }
+
+  private applyDaylight(): void {
+    const d = this.day;
+    for (const sky of [this.sky, this.envSky]) {
+      if (!sky) continue;
+      const u = sky.material.uniforms;
+      u['sunPosition']!.value.copy(d.dir);
+      u['turbidity']!.value = d.turbidity;
+      u['rayleigh']!.value = d.rayleigh;
+    }
+    // image-based lighting from the same sky
+    this.envRT?.dispose();
+    this.envRT = this.pmrem.fromScene(this.envScene, 0.02);
+    this.scene.environment = this.envRT.texture;
+    this.scene.environmentIntensity = d.envIntensity;
+    (this.scene.fog as THREE.FogExp2).color.copy(d.fog);
+    this.hemi.color.copy(d.hemiSky);
+    this.hemi.groundColor.copy(d.hemiGround);
+    this.hemi.intensity = d.hemiIntensity;
+    this.sun.color.copy(d.sunColor);
+    this.sun.intensity = d.sunIntensity;
+    this.renderer.toneMappingExposure = d.exposure;
+    this.clouds.setSun(d.dir, d.cloudTint, d.cloudShade);
+    grassUniforms.uDew.value = d.dew;
+    this.shadowKey = '';
+    this.renderer.shadowMap.needsUpdate = true;
+    this.dirty = true;
   }
 
   setXray(on: boolean): void {
@@ -904,6 +974,8 @@ export class StadiumEngine {
     const q = this.quality;
     // the clouds drift only where frames are cheap, and never for users who ask for less motion
     this.clouds.moving = q >= 1 && !window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+    this.ambientOn = this.clouds.moving;
+    if (!this.ambientOn) this.robot?.pulse(null);
     const dpr = window.devicePixelRatio || 1;
     const ratio = q >= 3 ? Math.min(dpr, 2) : q === 2 ? Math.min(dpr, this.mobile ? 1.25 : 1.5) : q === 1 ? 1 : 0.65;
     this.renderer.setPixelRatio(ratio);
@@ -947,7 +1019,7 @@ export class StadiumEngine {
     sc.far = 900;
     sc.updateProjectionMatrix();
     this.sun.target.position.set(cx, cy, 0);
-    this.sun.position.set(cx, cy, 0).addScaledVector(SUN_DIR, 400);
+    this.sun.position.set(cx, cy, 0).addScaledVector(this.day.dir, 400);
     this.clouds.setCenter(cx, cy);
     this.sun.shadow.radius = full ? 3 : 4;
   }
@@ -980,6 +1052,8 @@ export class StadiumEngine {
     this.robot?.dispose();
     this.ghost?.dispose();
     this.envRT?.dispose();
+    this.envSky?.geometry.dispose();
+    this.envSky?.material.dispose();
     this.pmrem.dispose();
     this.composer?.dispose();
     this.gtao?.dispose();

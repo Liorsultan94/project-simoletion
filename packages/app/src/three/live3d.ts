@@ -1,6 +1,9 @@
 import * as THREE from 'three';
+import { WIND } from './daylight';
 import type { Pose, Vec2 } from '@fm/core';
 import type { TrackPoint } from '../store';
+
+const WIND_DIR = WIND.clone().normalize();
 
 /** Least time between two redraws of the wheel-track texture [ms]. */
 const TRACKS_REDRAW_MS = 1200;
@@ -180,6 +183,12 @@ export class Mist3D {
     if (!this.on) return;
     this.group.position.set(nozzle.x, nozzle.y, 0);
     this.group.rotation.set(0, 0, nozzle.theta);
+    // the breeze carries the finest droplets a little downwind (decision 75; display only, the
+    // paint itself lands where the simulator puts it)
+    const c = Math.cos(nozzle.theta);
+    const sn = Math.sin(nozzle.theta);
+    const wx = (WIND_DIR.x * c + WIND_DIR.y * sn) * 0.07;
+    const wy = (-WIND_DIR.x * sn + WIND_DIR.y * c) * 0.07;
     for (let i = 0; i < DROPS; i++) {
       // each droplet falls from the nozzle in about a quarter second, fanning out across the line
       // and trailing behind; every new fall of a droplet takes a fresh direction
@@ -188,8 +197,9 @@ export class Mist3D {
       const n = Math.floor(age);
       const lane = hash(i * 7.3 + n * 1.17) * 2 - 1;
       const back = hash(i * 2.9 + n * 0.73);
-      this.pos[i * 3] = -0.03 - (0.08 + 0.18 * back) * life;
-      this.pos[i * 3 + 1] = lane * (0.015 + 0.09 * life);
+      const drift = life * life * (0.4 + hash(i * 4.3));
+      this.pos[i * 3] = -0.03 - (0.08 + 0.18 * back) * life + wx * drift;
+      this.pos[i * 3 + 1] = lane * (0.015 + 0.09 * life) + wy * drift;
       this.pos[i * 3 + 2] = NOZZLE_Z * (1 - life) + 0.004 + 0.025 * Math.sin(life * Math.PI) * hash(i * 1.9 + n);
     }
     (this.points.geometry.getAttribute('position') as THREE.BufferAttribute).needsUpdate = true;
@@ -238,7 +248,7 @@ export function wetMeshes(patches: ReadonlyArray<{ x: number; y: number; r: numb
   ctx.fillRect(0, 0, 128, 128);
   const tex = new THREE.CanvasTexture(cv);
   const mat = new THREE.MeshStandardMaterial({
-    color: 0x103a1e, alphaMap: tex, transparent: true, depthWrite: false, roughness: 0.35, metalness: 0,
+    color: 0x103a1e, alphaMap: tex, transparent: true, depthWrite: false, roughness: 0.2, metalness: 0, envMapIntensity: 1.6,
     // the field plane wins the depth test by a polygon offset (-1, -4): sit just above it and win in turn
     polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -8,
   });

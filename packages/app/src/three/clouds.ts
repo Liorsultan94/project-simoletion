@@ -1,12 +1,11 @@
 import * as THREE from 'three';
 import { SUN_DIR } from './environment';
+import { WIND } from './daylight';
 
 /** One tile of the cloud pattern covers this many metres. */
 const TILE_M = 240;
 /** Height of the cloud layer [m]; only used to shift the shadows away from the sun. */
 const CLOUD_H = 260;
-/** Wind that moves the clouds [m/s] (x, y). */
-const WIND = new THREE.Vector2(2.2, 0.9);
 /** How long the clouds may sit still between redraws on a fast device [ms]. */
 const STEP_MS = 120;
 
@@ -133,6 +132,7 @@ export class Clouds {
   private at = 0;
   /** Off: the clouds stand still (slow devices, reduced motion). */
   moving = true;
+  private sun = SUN_DIR.clone();
 
   constructor() {
     this.tex = new THREE.CanvasTexture(cloudCanvas(256, 0xc10d5));
@@ -158,6 +158,17 @@ export class Clouds {
     this.group.add(this.sky, this.shade);
   }
 
+  /**
+   * The sun moved (decision 74): the shadows shift, a low sun tints the clouds warm, and the shadows
+   * grow fainter (more of the light then comes from the whole sky).
+   */
+  setSun(dir: THREE.Vector3, tint: THREE.Color, shadeK: number): void {
+    this.sun.copy(dir);
+    (this.sky.material.uniforms['uColor']!.value as THREE.Color).copy(tint);
+    this.shade.material.uniforms['uAlpha']!.value = 0.3 * shadeK;
+    this.at = 0; // place again on the next tick
+  }
+
   /** Centre the layers on the venue. */
   setCenter(x: number, y: number): void {
     this.sky.position.x = x;
@@ -177,7 +188,7 @@ export class Clouds {
     const off = new THREE.Vector2(-WIND.x * t, -WIND.y * t).divideScalar(TILE_M);
     this.sky.material.uniforms['uOff']!.value.copy(off);
     // a shadow falls away from the sun: the cloud above a point p shades p - h·(sun.xy / sun.z)
-    const sh = new THREE.Vector2(SUN_DIR.x, SUN_DIR.y).multiplyScalar(CLOUD_H / SUN_DIR.z / TILE_M);
+    const sh = new THREE.Vector2(this.sun.x, this.sun.y).multiplyScalar(CLOUD_H / Math.max(0.08, this.sun.z) / TILE_M);
     this.shade.material.uniforms['uOff']!.value.copy(off).add(sh);
     return true;
   }

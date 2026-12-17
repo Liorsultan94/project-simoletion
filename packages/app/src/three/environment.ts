@@ -6,6 +6,16 @@ import { getTextures } from '../canvas/textures';
 import type { RobotLook } from '../canvas/robot2d';
 import { bar, chainLink } from './furniture3d';
 import type { BakedField } from './bake';
+import { WIND } from './daylight';
+
+/**
+ * Shared by every grass material (decision 74/75): morning dew (0..1) and the breeze, as its
+ * direction (x, y) and the running time in seconds (z).
+ */
+export const grassUniforms = {
+  uDew: { value: 0 },
+  uWind: { value: new THREE.Vector3(WIND.x / WIND.length(), WIND.y / WIND.length(), 0) },
+};
 
 /** Direction towards the sun (world ENU), consistent with the 2D shadows. */
 export const SUN_DIR = new THREE.Vector3(-SUN_SHADOW.x, -SUN_SHADOW.y, 1).normalize();
@@ -48,6 +58,8 @@ function withGrassDetail(mat: THREE.MeshStandardMaterial, blades: THREE.Texture,
   mat.onBeforeCompile = (sh) => {
     sh.uniforms['uBlades'] = { value: blades };
     sh.uniforms['uClumps'] = { value: clumps };
+    sh.uniforms['uDew'] = grassUniforms.uDew;
+    sh.uniforms['uWind'] = grassUniforms.uWind;
     if (stripes) {
       sh.uniforms['uMow'] = { value: new THREE.Vector3(stripes.axis, stripes.width, stripes.offset) };
       sh.uniforms['uRect'] = { value: new THREE.Vector4(...stripes.rect) };
@@ -64,7 +76,7 @@ function withGrassDetail(mat: THREE.MeshStandardMaterial, blades: THREE.Texture,
     sh.fragmentShader = sh.fragmentShader
       .replace(
         '#include <common>',
-        `${S}#include <common>\nuniform sampler2D uBlades;\nuniform sampler2D uClumps;\nvarying vec3 vGPos;\nvarying float vGDist;\n#ifdef STRIPES\nuniform vec3 uMow;\nuniform vec4 uRect;\nuniform vec2 uDrive;\nvarying vec2 vF;\n#endif`,
+        `${S}#include <common>\nuniform sampler2D uBlades;\nuniform sampler2D uClumps;\nuniform float uDew;\nuniform vec3 uWind;\nvarying vec3 vGPos;\nvarying float vGDist;\n#ifdef STRIPES\nuniform vec3 uMow;\nuniform vec4 uRect;\nuniform vec2 uDrive;\nvarying vec2 vF;\n#endif`,
       )
       .replace(
         '#include <map_fragment>',
@@ -97,6 +109,35 @@ function withGrassDetail(mat: THREE.MeshStandardMaterial, blades: THREE.Texture,
           float kb = 1.0 - smoothstep(2.0, 16.0, vGDist);
           diffuseColor.rgb = mix(diffuseColor.rgb, bl.rgb, bl.a * kb * 0.85);
           diffuseColor.rgb *= 0.94 + 0.06 * (1.0 - smoothstep(0.0, 200.0, vGDist));
+          // the breeze (decision 75): gusts roll over the turf as slow waves of sheen, the blades
+          // bending and showing their lighter undersides; strongest at mid distance, as on a real lawn
+          {
+            float along = dot(vGPos.xy, uWind.xy);
+            float across = dot(vGPos.xy, vec2(-uWind.y, uWind.x));
+            float wave = sin(along * 0.42 - uWind.z * 2.1 + sin(across * 0.09) * 2.4);
+            float gust = smoothstep(-0.2, 1.0, sin(along * 0.045 - uWind.z * 0.32 + across * 0.02));
+            float mid = smoothstep(3.0, 14.0, vGDist) * (1.0 - smoothstep(60.0, 180.0, vGDist));
+            diffuseColor.rgb *= 1.0 + 0.055 * wave * gust * mid;
+          }
+          // morning dew: a cool silver film on the blades
+          diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * vec3(0.9, 0.98, 1.06) + vec3(0.025, 0.03, 0.04), uDew * 0.55);
+        }`,
+      )
+      .replace(
+        '#include <roughnessmap_fragment>',
+        '#include <roughnessmap_fragment>\n  roughnessFactor = mix(roughnessFactor, 0.66, uDew * 0.7);',
+      )
+      .replace(
+        '#include <emissivemap_fragment>',
+        `#include <emissivemap_fragment>
+        {
+          // dew drops catching the light: a few bright points close up that twinkle as the view moves
+          vec2 cell = floor(vGPos.xy * 45.0);
+          float hs = fract(sin(dot(cell, vec2(12.9898, 78.233))) * 43758.5453);
+          vec3 V = normalize(cameraPosition - vGPos);
+          float tw = step(0.55, fract(hs * 37.0 + dot(V, vec3(7.0, 5.0, 3.0))));
+          float near = 1.0 - smoothstep(1.5, 10.0, vGDist);
+          totalEmissiveRadiance += vec3(0.9, 0.95, 1.0) * step(0.993, hs) * tw * near * uDew * 1.6;
         }`,
       );
   };

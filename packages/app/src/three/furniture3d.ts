@@ -272,21 +272,35 @@ function posts(f: Extract<Furniture, { kind: 'posts' }>): THREE.Group {
 function cornerFlag(f: Extract<Furniture, { kind: 'cornerFlag' }>): THREE.Group {
   const g = new THREE.Group();
   g.add(bar(V(f.p.x, f.p.y, 0), V(f.p.x, f.p.y, 1.5), 0.014, WHITE, 8));
-  // slightly curved flag cloth
-  const geo = new THREE.PlaneGeometry(0.42, 0.3, 6, 1);
-  const pos = geo.attributes.position as THREE.BufferAttribute;
-  for (let i = 0; i < pos.count; i++) {
-    const x = pos.getX(i);
-    pos.setZ(i, Math.sin((x + 0.21) * 7) * 0.035);
-  }
-  geo.computeVertexNormals();
+  // the flag cloth hangs from a pivot at the top of the pole; the engine turns the pivot downwind
+  // and ripples the cloth in the breeze (decision 75, see flutterFlag)
+  const geo = new THREE.PlaneGeometry(0.42, 0.3, 8, 1);
+  geo.translate(0.21, 0, 0); // from the pole outwards
   const cloth = new THREE.Mesh(geo, FLAG);
   cloth.rotation.x = Math.PI / 2;
-  cloth.rotation.y = 0.6;
-  cloth.position.set(f.p.x + 0.17, f.p.y + 0.12, 1.33);
   cloth.castShadow = true;
-  g.add(cloth);
+  const pivot = new THREE.Group();
+  pivot.position.set(f.p.x, f.p.y, 1.33);
+  pivot.rotation.z = 0.6;
+  pivot.add(cloth);
+  pivot.userData.flag = { cloth, phase: (f.p.x * 1.7 + f.p.y * 0.9) % 6.28 };
+  g.add(pivot);
+  flutterFlag(pivot, 0);
   return g;
+}
+
+/** Ripples a corner flag's cloth: a travelling wave that grows towards the free end. */
+export function flutterFlag(pivot: THREE.Object3D, tS: number): void {
+  const fl = pivot.userData.flag as { cloth: THREE.Mesh; phase: number } | undefined;
+  if (!fl) return;
+  const pos = fl.cloth.geometry.attributes.position as THREE.BufferAttribute;
+  for (let i = 0; i < pos.count; i++) {
+    const u = pos.getX(i) / 0.42;
+    const yv = pos.getY(i);
+    pos.setZ(i, (Math.sin(u * 6.5 - tS * 7 + fl.phase) * 0.045 + Math.sin(u * 11 - tS * 11.3 + yv * 6) * 0.012) * (0.25 + u));
+  }
+  pos.needsUpdate = true;
+  fl.cloth.geometry.computeVertexNormals();
 }
 
 export function buildFurniture(list: Furniture[]): THREE.Group {

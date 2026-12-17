@@ -7,8 +7,16 @@ import { bar } from './furniture3d';
 
 export interface Robot3D {
   group: THREE.Group;
-  /** Updates the state colour (LED + ground marker), the tank fill and the spray. */
-  setLook(color: string, tank: number, spraying: boolean): void;
+  /**
+   * Updates the state colour (LED + ground marker), the tank fill, the spray and how the lights
+   * behave (decision 76): 'work' breathes the status bar and turns the amber beacon, 'wait' blinks
+   * slowly, 'alert' blinks fast, 'rest' is steady.
+   */
+  setLook(color: string, tank: number, spraying: boolean, lights?: LightMode): void;
+  /** Animates the lights at time tS [s]; null: everything steady (reduced motion, slow devices). */
+  pulse(tS: number | null): void;
+  /** A new job: the body is clean again (paint and dirt build up while marking). */
+  resetGrime(): void;
   /** Ground marker that keeps the robot findable from far away. */
   marker: THREE.Group;
   /** X-ray: a see-through shell with the parts inside shown (decision 53). */
@@ -22,6 +30,49 @@ export interface Robot3D {
    */
   animate(dtS: number, ds: number, dth: number): void;
   dispose(): void;
+}
+
+export type LightMode = 'work' | 'wait' | 'alert' | 'rest';
+
+/** How the lights behave in each state (decision 76). */
+export function lightMode(s: string | null | undefined): LightMode {
+  if (s === 'MARKING' || s === 'SCANNING') return 'work';
+  if (s === 'FAULT' || s === 'ESTOP') return 'alert';
+  if (s === 'PAUSED' || s === 'WAIT_RTK' || s === 'SET_ORIGIN') return 'wait';
+  return 'rest';
+}
+
+/**
+ * Paint and dirt that build up on the body while it works (decision 76): `dirt` speckles the lower
+ * part of the white shell with soil and grass, `paint` flecks dark parts with white overspray.
+ * Drawn from the part's own coordinates, so the specks stay put as the robot moves.
+ */
+function addGrime(mat: THREE.MeshStandardMaterial, kind: 'dirt' | 'paint', u: { value: number }): void {
+  mat.onBeforeCompile = (sh) => {
+    sh.uniforms['uGrime'] = u;
+    sh.vertexShader = sh.vertexShader
+      .replace('#include <common>', '#include <common>\nvarying vec3 vOP;')
+      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvOP = position;');
+    const body = kind === 'dirt'
+      ? `float low = 1.0 - smoothstep(-0.085, -0.01, vOP.z);
+        float h = gh(floor(vOP * 210.0));
+        float big = gh(floor(vOP * 40.0));
+        float sp = step(1.0 - uGrime * (0.004 + 0.3 * low * low * big), h);
+        vec3 fleck = mix(vec3(0.36, 0.31, 0.2), vec3(0.24, 0.36, 0.14), step(0.6, gh(floor(vOP * 210.0) + 3.1)));
+        diffuseColor.rgb = mix(diffuseColor.rgb, fleck, sp * 0.85);
+        diffuseColor.rgb *= mix(vec3(1.0), vec3(0.86, 0.84, 0.76), uGrime * low * 0.9);`
+      : `float rear = 1.0 - smoothstep(-0.32, 0.15, vOP.x) * 0.6;
+        float h = gh(floor(vOP * 160.0));
+        float sp = step(1.0 - uGrime * 0.08 * rear, h);
+        diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.93, 0.94, 0.95), sp);`;
+    sh.fragmentShader = sh.fragmentShader
+      .replace('#include <common>', '#include <common>\nuniform float uGrime;\nvarying vec3 vOP;\nfloat gh(vec3 p) { return fract(sin(dot(p, vec3(12.9898, 78.233, 37.719))) * 43758.5453); }')
+      .replace('#include <map_fragment>', `#include <map_fragment>
+      {
+        ${body}
+      }`);
+  };
+  mat.customProgramCacheKey = () => `grime-${kind}`;
 }
 
 export const XRAY_PARTS = ['gnss', 'compute', 'imu', 'battery', 'drivers', 'motorL', 'motorR', 'tank', 'pump', 'valve'] as const;
@@ -66,12 +117,23 @@ export function buildRobot(geo: RobotGeometry, opts: { ghost?: boolean } = {}): 
   const paintMat = M(new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.55 }));
   const red = M(new THREE.MeshStandardMaterial({ color: 0xd8232a, roughness: 0.35 }));
   const yellow = M(new THREE.MeshStandardMaterial({ color: 0xf2c80f, roughness: 0.5 }));
+  // the body shell and the tub get their own copies, so the grime stays on them alone
+  const shellBody = M(shell.clone());
+  const tubMat = M(dark.clone());
+  const tyreMat = M(rubber.clone());
+  const grime = { value: 0 };
+  if (!ghost) {
+    addGrime(shellBody, 'dirt', grime);
+    addGrime(tubMat, 'paint', grime);
+    addGrime(tyreMat, 'paint', grime);
+  }
+  const beaconMat = M(new THREE.MeshStandardMaterial({ color: 0xffa31a, emissive: 0xff8a00, emissiveIntensity: 0, roughness: 0.25, transparent: true, opacity: 0.82 }));
 
   // ---- chassis: dark lower tub + white shell with a soft bevel
-  const tub = box(geo.length - 0.02, W - 0.02, 0.09, 0.02, dark);
+  const tub = box(geo.length - 0.02, W - 0.02, 0.09, 0.02, tubMat);
   tub.position.set((X0 + X1) / 2, 0, zBot + 0.045);
   group.add(tub);
-  const top = box(geo.length, W, zTop - zBot - 0.06, 0.045, shell);
+  const top = box(geo.length, W, zTop - zBot - 0.06, 0.045, shellBody);
   top.position.set((X0 + X1) / 2, 0, (zBot + 0.06 + zTop) / 2);
   group.add(top);
 
@@ -110,6 +172,48 @@ export function buildRobot(geo: RobotGeometry, opts: { ghost?: boolean } = {}): 
   ledBar.position.set(X0 - 0.001, 0, zTop - 0.06);
   group.add(ledBar);
 
+  // amber warning beacon on the rear corner: turns while the robot works (decision 76)
+  const bxB = X0 + 0.05;
+  const byB = W / 2 - 0.06;
+  const bBase = new THREE.Mesh(new THREE.CylinderGeometry(0.028, 0.03, 0.014, 20), dark);
+  bBase.rotation.x = Math.PI / 2;
+  bBase.position.set(bxB, byB, zTop + 0.012);
+  group.add(bBase);
+  const dome2 = new THREE.Mesh(new THREE.CylinderGeometry(0.02, 0.025, 0.04, 20), beaconMat);
+  dome2.rotation.x = Math.PI / 2;
+  dome2.position.set(bxB, byB, zTop + 0.039);
+  dome2.castShadow = true;
+  group.add(dome2);
+  const beaconCap = new THREE.Mesh(new THREE.SphereGeometry(0.02, 16, 8, 0, Math.PI * 2, 0, Math.PI / 2), beaconMat);
+  beaconCap.rotation.x = Math.PI / 2;
+  beaconCap.position.set(bxB, byB, zTop + 0.059);
+  group.add(beaconCap);
+  // the turning reflector inside, and the flash it throws
+  const reflector = new THREE.Group();
+  reflector.position.set(bxB, byB, zTop + 0.04);
+  const reflMat = M(new THREE.MeshBasicMaterial({ color: 0xffd27a, transparent: true, opacity: 0 }));
+  const refl = new THREE.Mesh(new THREE.PlaneGeometry(0.016, 0.034), reflMat);
+  refl.rotation.x = Math.PI / 2;
+  refl.position.x = 0.008;
+  reflector.add(refl);
+  group.add(reflector);
+  const fc = document.createElement('canvas');
+  fc.width = fc.height = 64;
+  const fx = fc.getContext('2d')!;
+  const fg = fx.createRadialGradient(32, 32, 0, 32, 32, 32);
+  fg.addColorStop(0, 'rgba(255,220,150,1)');
+  fg.addColorStop(0.25, 'rgba(255,170,40,0.55)');
+  fg.addColorStop(1, 'rgba(255,140,0,0)');
+  fx.fillStyle = fg;
+  fx.fillRect(0, 0, 64, 64);
+  const flashTex = new THREE.CanvasTexture(fc);
+  const flashMat = new THREE.SpriteMaterial({ map: flashTex, color: 0xffffff, transparent: true, opacity: 0, depthWrite: false, blending: THREE.AdditiveBlending });
+  const flash = new THREE.Sprite(flashMat);
+  flash.scale.set(0.22, 0.22, 1);
+  flash.position.set(bxB, byB, zTop + 0.04);
+  flash.visible = !ghost;
+  group.add(flash);
+
   // ---- wheels (outside the shell), motor pods, caster
   const wheels: THREE.Group[] = [];
   for (const sy of [1, -1]) {
@@ -119,17 +223,23 @@ export function buildRobot(geo: RobotGeometry, opts: { ghost?: boolean } = {}): 
     wheel.position.set(0, yc, R);
     wheels.push(wheel);
     group.add(wheel);
-    const tyre = new THREE.Mesh(new THREE.CylinderGeometry(R, R, 0.056, 40), rubber);
+    const tyre = new THREE.Mesh(new THREE.CylinderGeometry(R, R, 0.056, 40), tyreMat);
     tyre.castShadow = tyre.receiveShadow = true;
     wheel.add(tyre);
-    // tread blocks
-    const blocks = new THREE.InstancedMesh(new THREE.BoxGeometry(0.018, 0.05, 0.008), rubber, 28);
+    // chevron tread (a turf tyre): two angled lugs per pitch, the halves offset like a herringbone
+    const N = 22;
+    const blocks = new THREE.InstancedMesh(new THREE.BoxGeometry(0.012, 0.03, 0.007), tyreMat, N * 2);
     const m = new THREE.Matrix4();
-    for (let i = 0; i < 28; i++) {
-      const a = (i / 28) * Math.PI * 2;
-      m.makeRotationY(-a);
-      m.setPosition(Math.sin(a) * (R + 0.003), 0, Math.cos(a) * (R + 0.003));
-      blocks.setMatrixAt(i, m);
+    const turn = new THREE.Matrix4();
+    for (let i = 0; i < N; i++) {
+      for (const side of [1, -1]) {
+        const a = ((i + (side > 0 ? 0 : 0.5)) / N) * Math.PI * 2;
+        m.makeRotationY(-a);
+        turn.makeRotationZ(side * 0.55);
+        m.multiply(turn);
+        m.setPosition(Math.sin(a) * (R + 0.003), side * 0.013, Math.cos(a) * (R + 0.003));
+        blocks.setMatrixAt(i * 2 + (side > 0 ? 0 : 1), m);
+      }
     }
     blocks.castShadow = true;
     wheel.add(blocks);
@@ -325,7 +435,7 @@ export function buildRobot(geo: RobotGeometry, opts: { ghost?: boolean } = {}): 
 
   // the parts that turn see-through, with their own opacity
   const seeThrough: [THREE.Material & { opacity: number }, number][] = [
-    [shell, 0.12], [dark, 0.16], [orange, 0.3], [glass, 0.3], [tankMat, 0.35], [yellow, 0.45], [red, 0.5],
+    [shell, 0.12], [shellBody, 0.12], [dark, 0.16], [tubMat, 0.16], [beaconMat, 0.3], [orange, 0.3], [glass, 0.3], [tankMat, 0.35], [yellow, 0.45], [red, 0.5],
   ];
   const before = new Map<THREE.Material, { t: boolean; o: number; d: boolean }>();
   seeThrough.forEach(([m]) => before.set(m, { t: m.transparent, o: m.opacity, d: m.depthWrite }));
@@ -392,6 +502,19 @@ export function buildRobot(geo: RobotGeometry, opts: { ghost?: boolean } = {}): 
   }
   group.add(body);
 
+  // lights (decision 76)
+  let lights: LightMode = 'rest';
+  const ledBase = 2.2;
+  let sprayingNow = false;
+  let sprayedM = 0;
+  const steadyLights = () => {
+    led.emissiveIntensity = lights === 'rest' || lights === 'work' ? ledBase : ledBase * 0.8;
+    const on = lights === 'work';
+    beaconMat.emissiveIntensity = on ? 1.2 : 0;
+    reflMat.opacity = on ? 0.9 : 0;
+    flashMat.opacity = on ? 0.35 : 0;
+  };
+
   // motion state for animate()
   let casterYaw = 0;
   let vF = 0; // filtered forward speed [m/s]
@@ -410,6 +533,11 @@ export function buildRobot(geo: RobotGeometry, opts: { ghost?: boolean } = {}): 
       if (!(dtS > 0) || dtS > 0.5) return;
       // a jump (robot placed somewhere new) is not motion
       if (Math.abs(ds) > 0.6 || Math.abs(dth) > 1.2) return;
+      if (sprayingNow && !ghost) {
+        // overspray and soil build up over a few hundred metres of marking
+        sprayedM += Math.abs(ds);
+        grime.value = Math.min(1, sprayedM / 320);
+      }
       const b = geo.trackWidth;
       wheels[0]!.rotation.y += (ds - (dth * b) / 2) / R; // left
       wheels[1]!.rotation.y += (ds + (dth * b) / 2) / R; // right
@@ -447,7 +575,12 @@ export function buildRobot(geo: RobotGeometry, opts: { ghost?: boolean } = {}): 
       }
       body.rotation.set(roll, pitch, 0);
     },
-    setLook(color, level, spraying) {
+    setLook(color, level, spraying, mode = 'rest') {
+      sprayingNow = spraying;
+      if (mode !== lights) {
+        lights = mode;
+        steadyLights();
+      }
       const c = new THREE.Color(color);
       led.color.copy(c);
       led.emissive.copy(c);
@@ -458,6 +591,33 @@ export function buildRobot(geo: RobotGeometry, opts: { ghost?: boolean } = {}): 
       paint.scale.set(1, h, 1);
       paint.position.set(tx, 0, zTop + 0.005 + h / 2 - R); // in the sprung body, whose origin is on the axle
       spray.visible = spraying;
+    },
+    pulse(tS) {
+      if (ghost) return;
+      if (tS === null) {
+        steadyLights();
+        return;
+      }
+      if (lights === 'work') {
+        // the status bar breathes; the beacon's reflector turns 1.5 times a second
+        led.emissiveIntensity = ledBase * (0.75 + 0.35 * Math.sin(tS * 2.6));
+        const a = tS * Math.PI * 3;
+        reflector.rotation.z = a;
+        const f = Math.pow(0.5 + 0.5 * Math.cos(a), 6);
+        beaconMat.emissiveIntensity = 0.6 + 1.6 * f;
+        reflMat.opacity = 0.9;
+        flashMat.opacity = 0.12 + 0.75 * f;
+      } else {
+        const hz = lights === 'alert' ? 2.2 : lights === 'wait' ? 0.9 : 0;
+        led.emissiveIntensity = hz ? (Math.sin(tS * Math.PI * 2 * hz) > 0 ? ledBase * 1.15 : 0.15) : ledBase;
+        beaconMat.emissiveIntensity = 0;
+        reflMat.opacity = 0;
+        flashMat.opacity = 0;
+      }
+    },
+    resetGrime() {
+      sprayedM = 0;
+      grime.value = 0;
     },
     setXray(on) {
       if (ghost) return;
@@ -481,6 +641,8 @@ export function buildRobot(geo: RobotGeometry, opts: { ghost?: boolean } = {}): 
       });
       for (const m of mats) m.dispose();
       shTex.dispose();
+      flashTex.dispose();
+      flashMat.dispose();
       ringMat.dispose();
       discMat.dispose();
     },

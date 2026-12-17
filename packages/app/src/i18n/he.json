@@ -926,5 +926,8 @@
   "event.scenario.done": "התרחיש הסתיים",
   "pro.title": "מצב מהנדס",
   "pro.hint": "מציג יומן, נתונים חיים, שכבות, כלי בדיקה, פרמטרים וכיול",
-  "settings.titleShort": "הגדרות"
+  "settings.titleShort": "הגדרות",
+  "map.sun": "שעה ביום",
+  "map.sun.hour": "שעת היום במבט התלת-ממד",
+  "map.sun.auto": "לפי השעה עכשיו"
 }

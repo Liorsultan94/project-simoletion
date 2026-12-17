@@ -7,9 +7,12 @@ import { Icon, type IconName } from '../components/Icon';
 import { t } from '../i18n';
 import { useWide } from '../hooks/useMedia';
 import { StadiumEngine, type CamPreset } from './engine';
+import { autoHour, FIRST_HOUR, formatHour, LAST_HOUR } from './daylight';
 import { XrayCallouts, type XrayData } from './XrayCallouts';
 
 const XRAY_KEY = 'fm.map.xray';
+/** The chosen hour of the day in 3D (decision 74): 'auto' follows the device clock. */
+const HOUR_KEY = 'fm.3d.hour';
 
 /** Set while the 3D view is starting; if it is still set on the next load, that start crashed the page. */
 export const BOOT_KEY = 'fm.map.3d.booting';
@@ -66,6 +69,46 @@ export default function Stadium3D({ field, frame, pose, truth = null, look, laye
   });
   const [engine, setEngine] = useState<StadiumEngine | null>(null);
   const wide = useWide();
+  // time of day (decision 74)
+  const [hourPref, setHourPref] = useState<number | 'auto'>(() => {
+    try {
+      const v = localStorage.getItem(HOUR_KEY);
+      const n = Number(v);
+      return v !== null && v !== 'auto' && Number.isFinite(n) ? Math.min(LAST_HOUR, Math.max(FIRST_HOUR, n)) : 'auto';
+    } catch {
+      return 'auto';
+    }
+  });
+  const [clock, setClock] = useState(() => autoHour());
+  const [sunOpen, setSunOpen] = useState(false);
+  const sunRef = useRef<HTMLDivElement>(null);
+  const hour = hourPref === 'auto' ? clock : hourPref;
+  useEffect(() => {
+    if (hourPref !== 'auto') return;
+    const id = window.setInterval(() => setClock(autoHour()), 60_000);
+    return () => clearInterval(id);
+  }, [hourPref]);
+  useEffect(() => {
+    engine?.setHour(hour);
+  }, [engine, hour]);
+  useEffect(() => {
+    if (!sunOpen) return;
+    const away = (e: PointerEvent) => {
+      if (!sunRef.current?.contains(e.target as Node)) setSunOpen(false);
+    };
+    const esc = (e: KeyboardEvent) => e.key === 'Escape' && setSunOpen(false);
+    document.addEventListener('pointerdown', away);
+    document.addEventListener('keydown', esc);
+    return () => {
+      document.removeEventListener('pointerdown', away);
+      document.removeEventListener('keydown', esc);
+    };
+  }, [sunOpen]);
+  const pickHour = (v: number | 'auto') => {
+    setHourPref(v);
+    if (v === 'auto') setClock(autoHour());
+    try { localStorage.setItem(HOUR_KEY, String(v)); } catch { /* ignore */ }
+  };
 
   useEffect(() => {
     const host = hostRef.current;
@@ -243,6 +286,47 @@ export default function Stadium3D({ field, frame, pose, truth = null, look, laye
           </button>
           {tools}
           {!wide && xrayBtn}
+        </div>
+        <div className="group sun-wrap" ref={sunRef}>
+          <button
+            type="button"
+            className={sunOpen ? 'on' : ''}
+            aria-expanded={sunOpen}
+            aria-label={t('map.sun')}
+            title={t('map.sun')}
+            onClick={() => setSunOpen((o) => !o)}
+            data-testid="sun-btn"
+          >
+            <Icon name="sun" />
+          </button>
+          {sunOpen && (
+            <div className="sun-pop" role="group" aria-label={t('map.sun')} data-testid="sun-pop">
+              <div className="sun-head">
+                <span>{t('map.sun')}</span>
+                <b dir="ltr" data-testid="sun-time">{formatHour(hour)}</b>
+              </div>
+              <input
+                type="range"
+                dir="ltr"
+                min={FIRST_HOUR}
+                max={LAST_HOUR}
+                step={0.25}
+                value={hour}
+                aria-label={t('map.sun.hour')}
+                aria-valuetext={formatHour(hour)}
+                onChange={(e) => pickHour(Number(e.target.value))}
+                data-testid="sun-range"
+              />
+              <div className="sun-scale" dir="ltr" aria-hidden="true">
+                <span>{formatHour(FIRST_HOUR)}</span>
+                <span>12:00</span>
+                <span>{formatHour(LAST_HOUR)}</span>
+              </div>
+              <button type="button" className={`sun-auto ${hourPref === 'auto' ? 'on' : ''}`} aria-pressed={hourPref === 'auto'} onClick={() => pickHour('auto')} data-testid="sun-auto">
+                {t('map.sun.auto')}
+              </button>
+            </div>
+          )}
         </div>
         <div className="group cam-group" role="group" aria-label={t('map.cam')}>
           {PRESETS.map((p) => (
