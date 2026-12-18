@@ -33,6 +33,10 @@ export interface Daylight {
   elevation: number;
   sunColor: THREE.Color;
   sunIntensity: number;
+  /** Floodlight from the opposite masts (no shadows), 0 by day: a stadium is lit from every side. */
+  fillIntensity: number;
+  /** Direction towards that fill light. */
+  fillDir: THREE.Vector3;
   hemiSky: THREE.Color;
   hemiGround: THREE.Color;
   hemiIntensity: number;
@@ -86,6 +90,7 @@ export function sunElevation(hour: number): number {
 
 /** Where the floodlights' combined light seems to come from: high over one corner of the field. */
 const FLOOD_DIR = new THREE.Vector3(0.42, -0.34, 0.84).normalize();
+const FILL_DIR = new THREE.Vector3(-0.42, 0.34, 0.84).normalize();
 
 export function daylightAt(hourIn: number): Daylight {
   const hour = ((hourIn % 24) + 24) % 24;
@@ -109,7 +114,9 @@ export function daylightAt(hourIn: number): Daylight {
     night,
     elevation,
     sunColor: mixN(lerpC(0xff8a3d, 0xfff0d8, Math.pow(hi, 0.75)), 0xeef3ff),
-    sunIntensity: 3.1 * (0.5 + 0.5 * hi) * (1 - night) + 1.7 * night,
+    sunIntensity: 3.1 * (0.5 + 0.5 * hi) * (1 - night) + 1.35 * night,
+    fillIntensity: 0.95 * night,
+    fillDir: FILL_DIR.clone(),
     hemiSky: mixN(lerpC(0xffb98a, 0xcfe3ff, hi), 0x22304c),
     hemiGround: mixN(lerpC(0x5a4a2a, 0x40562c, hi), 0x0c140b),
     hemiIntensity: 0.45 * (0.7 + 0.3 * hi) * (1 - night) + 0.3 * night,
@@ -122,8 +129,8 @@ export function daylightAt(hourIn: number): Daylight {
     rayleigh: 1.4 + 1.4 * (1 - hi),
     cloudTint: mixN(lerpC(0xffc49a, 0xffffff, hi), 0x1e2638),
     cloudShade: (0.45 + 0.55 * hi) * (1 - night),
-    // dew settles in the evening and lies until mid-morning
-    dew: Math.max(morningDew, 0.7 * smooth(19.5, 22, hour)),
+    // dew from dawn until mid-morning (at night its glints would read as litter under the floodlights)
+    dew: morningDew * (1 - night),
   };
 }
 

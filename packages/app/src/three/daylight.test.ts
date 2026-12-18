@@ -32,6 +32,11 @@ describe('time of day (decision 74)', () => {
     for (let h = 0; h < 24; h += 0.25) expect(daylightAt(h).lightDir.z).toBeGreaterThan(0.05);
     // the dark closes in round the lit field
     expect(night.fogDensity).toBeGreaterThan(daylightAt(12).fogDensity * 3);
+    // lit from both sides, no shadowed dark side; no fill by day
+    expect(night.fillIntensity).toBeGreaterThan(0.5);
+    expect(daylightAt(12).fillIntensity).toBe(0);
+    // no dew glints under the floodlights
+    expect(night.dew).toBe(0);
     expect(daylightAt(3).night).toBe(1);
     // the day wraps round: 24:00 is midnight
     expect(daylightAt(24).elevation).toBeCloseTo(daylightAt(0).elevation, 6);

@@ -83,6 +83,7 @@ export class StadiumEngine {
   private camera = new THREE.PerspectiveCamera(40, 1, 0.1, 6000);
   private controls: OrbitControls;
   private sun: THREE.DirectionalLight;
+  private fill: THREE.DirectionalLight;
   private fieldGroup = new THREE.Group();
   private ground: Ground | null = null;
   private furniture: THREE.Group | null = null;
@@ -227,6 +228,9 @@ export class StadiumEngine {
     this.sun.shadow.normalBias = 0.03;
     this.sun.shadow.radius = 3;
     this.scene.add(this.sun, this.sun.target);
+    // the far masts' floodlights at night (no shadows); always present so the light count never changes
+    this.fill = new THREE.DirectionalLight(0xe8eeff, 0);
+    this.scene.add(this.fill);
     this.scene.add(this.fieldGroup, this.mist.group);
     this.applyDaylight();
 
@@ -678,6 +682,7 @@ export class StadiumEngine {
       }
       this.robot = buildRobot(g);
       this.robot.setXray(this.xray);
+      this.robot.setNight(this.day.night);
       this.ghost = buildRobot(g, { ghost: true });
       this.scene.add(this.robot.group, this.robot.marker, this.ghost.group);
       this.robotGeoKey = gk;
@@ -914,12 +919,15 @@ export class StadiumEngine {
     (this.scene.fog as THREE.FogExp2).color.copy(d.fog);
     (this.scene.fog as THREE.FogExp2).density = d.fogDensity;
     setFloodlights(d.night);
+    this.robot?.setNight(d.night);
     this.skyDeco.set(d);
     this.hemi.color.copy(d.hemiSky);
     this.hemi.groundColor.copy(d.hemiGround);
     this.hemi.intensity = d.hemiIntensity;
     this.sun.color.copy(d.sunColor);
     this.sun.intensity = d.sunIntensity;
+    this.fill.intensity = d.fillIntensity;
+    this.fill.position.copy(d.fillDir).multiplyScalar(100);
     this.renderer.toneMappingExposure = d.exposure;
     this.clouds.setSun(d.dir, d.cloudTint, d.cloudShade);
     grassUniforms.uDew.value = d.dew;

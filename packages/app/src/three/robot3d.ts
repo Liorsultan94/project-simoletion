@@ -13,6 +13,8 @@ export interface Robot3D {
    * slowly, 'alert' blinks fast, 'rest' is steady.
    */
   setLook(color: string, tank: number, spraying: boolean, lights?: LightMode): void;
+  /** How dark it is (0 day … 1 night): the headlights glow and light the grass ahead. */
+  setNight(n: number): void;
   /** Animates the lights at time tS [s]; null: everything steady (reduced motion, slow devices). */
   pulse(tS: number | null): void;
   /** A new job: the body is clean again (paint and dirt build up while marking). */
@@ -113,7 +115,10 @@ export function buildRobot(geo: RobotGeometry, opts: { ghost?: boolean } = {}): 
   const metal = M(new THREE.MeshStandardMaterial({ color: 0xa9b1ba, roughness: 0.35, metalness: 0.85 }));
   const glass = M(new THREE.MeshStandardMaterial({ color: 0xfff6dc, emissive: 0xfff1c6, emissiveIntensity: 1.6, roughness: 0.2 }));
   const led = M(new THREE.MeshStandardMaterial({ color: 0x5b9bff, emissive: 0x5b9bff, emissiveIntensity: 2.2, roughness: 0.3 }));
-  const tankMat = M(new THREE.MeshPhysicalMaterial({ color: 0xe9ecef, roughness: 0.35, transparent: true, opacity: 0.55, depthWrite: false }));
+  // milky HDPE: the paint shows through the level windows, not through the whole wall
+  const tankMat = M(new THREE.MeshPhysicalMaterial({ color: 0xe2e6df, roughness: 0.5, clearcoat: 0.25, clearcoatRoughness: 0.4 }));
+  const levelMat = M(new THREE.MeshStandardMaterial({ color: 0xffffff, emissive: 0xffffff, emissiveIntensity: 0.25, roughness: 0.4 }));
+  const gloss = M(new THREE.MeshPhysicalMaterial({ color: 0x101419, roughness: 0.18, metalness: 0.1, clearcoat: 1, clearcoatRoughness: 0.08 }));
   const paintMat = M(new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.55 }));
   const red = M(new THREE.MeshStandardMaterial({ color: 0xd8232a, roughness: 0.35 }));
   const yellow = M(new THREE.MeshStandardMaterial({ color: 0xf2c80f, roughness: 0.5 }));
@@ -144,20 +149,73 @@ export function buildRobot(geo: RobotGeometry, opts: { ghost?: boolean } = {}): 
     group.add(st);
   }
 
-  // front bumper + headlights
+  // front bumper with hazard stripes, a glossy front face with two headlights and the edge sensor
   const bump = box(0.05, W + 0.02, 0.07, 0.02, rubber);
   bump.position.set(X1 + 0.012, 0, zBot + 0.06);
   group.add(bump);
-  for (const sy of [1, -1]) {
-    const hl = new THREE.Mesh(new THREE.CylinderGeometry(0.022, 0.022, 0.012, 20), glass);
-    hl.rotation.z = Math.PI / 2;
-    hl.position.set(X1 + 0.001, sy * (W / 2 - 0.06), zTop - 0.085);
-    group.add(hl);
-    const ring = new THREE.Mesh(new THREE.TorusGeometry(0.025, 0.005, 8, 24), dark);
-    ring.rotation.y = Math.PI / 2;
-    ring.position.copy(hl.position);
-    group.add(ring);
+  const hc = document.createElement('canvas');
+  hc.width = 128;
+  hc.height = 16;
+  const hx = hc.getContext('2d')!;
+  hx.fillStyle = '#f2c80f';
+  hx.fillRect(0, 0, 128, 16);
+  hx.fillStyle = '#16181b';
+  for (let i = -16; i < 128; i += 16) {
+    hx.beginPath();
+    hx.moveTo(i, 16);
+    hx.lineTo(i + 8, 16);
+    hx.lineTo(i + 16, 0);
+    hx.lineTo(i + 8, 0);
+    hx.fill();
   }
+  const hazardTex = new THREE.CanvasTexture(hc);
+  hazardTex.colorSpace = THREE.SRGBColorSpace;
+  hazardTex.anisotropy = 4;
+  const hazardMat = M(new THREE.MeshStandardMaterial({ map: hazardTex, roughness: 0.6 }));
+  const hazard = new THREE.Mesh(new THREE.PlaneGeometry(W - 0.06, 0.026), hazardMat);
+  hazard.rotation.set(Math.PI / 2, Math.PI / 2, 0);
+  hazard.position.set(X1 + 0.0375, 0, zBot + 0.06);
+  group.add(hazard);
+  const fascia = box(0.012, W - 0.06, 0.075, 0.005, gloss);
+  fascia.position.set(X1 - 0.002, 0, zTop - 0.085);
+  group.add(fascia);
+  const lamps: THREE.Vector3[] = [];
+  for (const sy of [1, -1]) {
+    const lens = box(0.008, 0.075, 0.03, 0.0035, glass);
+    lens.position.set(X1 + 0.005, sy * (W / 2 - 0.085), zTop - 0.08);
+    group.add(lens);
+    lamps.push(lens.position.clone());
+    // a thin light line under each lamp
+    const drl = new THREE.Mesh(new THREE.BoxGeometry(0.004, 0.06, 0.004), glass);
+    drl.position.set(X1 + 0.005, sy * (W / 2 - 0.09), zTop - 0.108);
+    group.add(drl);
+  }
+  // edge sensor (it finds the grass edge in a scan): a dark lens in a metal ring
+  const eye = new THREE.Mesh(new THREE.CylinderGeometry(0.014, 0.014, 0.01, 20), gloss);
+  eye.rotation.z = Math.PI / 2;
+  eye.position.set(X1 + 0.006, 0, zTop - 0.085);
+  group.add(eye);
+  const eyeRing = new THREE.Mesh(new THREE.TorusGeometry(0.016, 0.003, 8, 24), metal);
+  eyeRing.rotation.y = Math.PI / 2;
+  eyeRing.position.set(X1 + 0.009, 0, zTop - 0.085);
+  group.add(eyeRing);
+
+  // panel seams and a dark glass status window on the front deck (its line shows the state colour)
+  const seamMat = M(new THREE.MeshStandardMaterial({ color: 0x9aa3ab, roughness: 0.6 }));
+  const seam = new THREE.Mesh(new THREE.BoxGeometry(0.003, W - 0.06, 0.002), seamMat);
+  seam.position.set(X1 - 0.13, 0, zTop + 0.0005);
+  group.add(seam);
+  for (const sy of [1, -1]) {
+    const side = new THREE.Mesh(new THREE.BoxGeometry(geo.length - 0.12, 0.002, 0.003), seamMat);
+    side.position.set((X0 + X1) / 2, sy * (W / 2 + 0.0005), zTop - 0.115);
+    group.add(side);
+  }
+  const display = box(0.075, 0.17, 0.008, 0.003, gloss);
+  display.position.set(X1 - 0.065, 0, zTop + 0.002);
+  group.add(display);
+  const statusLine = new THREE.Mesh(new THREE.BoxGeometry(0.006, 0.13, 0.002), led);
+  statusLine.position.set(X1 - 0.085, 0, zTop + 0.0065);
+  group.add(statusLine);
 
   // rear electronics bay (dark lid with vents) + LED bar
   const bay = box(0.16, W - 0.08, 0.02, 0.008, dark);
@@ -171,6 +229,12 @@ export function buildRobot(geo: RobotGeometry, opts: { ghost?: boolean } = {}): 
   const ledBar = new THREE.Mesh(new THREE.BoxGeometry(0.008, W - 0.12, 0.02), led);
   ledBar.position.set(X0 - 0.001, 0, zTop - 0.06);
   group.add(ledBar);
+  // rear carry handle: a rubber grip on two posts
+  const grip = M(new THREE.MeshStandardMaterial({ color: 0x24292f, roughness: 0.85 }));
+  for (const sy of [1, -1]) {
+    group.add(bar(new THREE.Vector3(X0 + 0.01, sy * 0.1, zTop - 0.025), new THREE.Vector3(X0 - 0.035, sy * 0.1, zTop - 0.005), 0.008, metal, 10));
+  }
+  group.add(bar(new THREE.Vector3(X0 - 0.035, 0.108, zTop - 0.005), new THREE.Vector3(X0 - 0.035, -0.108, zTop - 0.005), 0.011, grip, 14));
 
   // amber warning beacon on the rear corner: turns while the robot works (decision 76)
   const bxB = X0 + 0.05;
@@ -223,7 +287,12 @@ export function buildRobot(geo: RobotGeometry, opts: { ghost?: boolean } = {}): 
     wheel.position.set(0, yc, R);
     wheels.push(wheel);
     group.add(wheel);
-    const tyre = new THREE.Mesh(new THREE.CylinderGeometry(R, R, 0.056, 40), tyreMat);
+    // a turf tyre with rounded shoulders
+    const prof = [
+      [R * 0.62, -0.028], [R - 0.013, -0.028], [R - 0.005, -0.025], [R, -0.017],
+      [R, 0.017], [R - 0.005, 0.025], [R - 0.013, 0.028], [R * 0.62, 0.028],
+    ].map(([r, y]) => new THREE.Vector2(r, y));
+    const tyre = new THREE.Mesh(new THREE.LatheGeometry(prof, 48), tyreMat);
     tyre.castShadow = tyre.receiveShadow = true;
     wheel.add(tyre);
     // chevron tread (a turf tyre): two angled lugs per pitch, the halves offset like a herringbone
@@ -243,8 +312,15 @@ export function buildRobot(geo: RobotGeometry, opts: { ghost?: boolean } = {}): 
     }
     blocks.castShadow = true;
     wheel.add(blocks);
-    const hub = new THREE.Mesh(new THREE.CylinderGeometry(R * 0.55, R * 0.55, 0.06, 28), orange);
+    const hub = new THREE.Mesh(new THREE.CylinderGeometry(R * 0.6, R * 0.6, 0.054, 28), orange);
     wheel.add(hub);
+    // the rim's lip on both faces
+    for (const f of [1, -1]) {
+      const lip = new THREE.Mesh(new THREE.TorusGeometry(R * 0.6, 0.005, 8, 36), dark);
+      lip.rotation.x = Math.PI / 2;
+      lip.position.y = f * 0.027;
+      wheel.add(lip);
+    }
     const cap = new THREE.Mesh(new THREE.CylinderGeometry(R * 0.2, R * 0.2, 0.066, 16), metal);
     wheel.add(cap);
     // spokes on the outer face
@@ -285,17 +361,23 @@ export function buildRobot(geo: RobotGeometry, opts: { ghost?: boolean } = {}): 
   cwMark.position.set(0, 0, CR * 0.6);
   casterWheel.add(cwMark);
 
-  // ---- paint tank: translucent HDPE with a visible white fill level
+  // ---- paint tank: milky HDPE with level windows
   const tx = X0 + 0.34;
   const tr = 0.125;
   const th = 0.24;
   const paint = new THREE.Mesh(new THREE.CylinderGeometry(tr - 0.01, tr - 0.01, 1, 32), paintMat);
   paint.rotation.x = Math.PI / 2;
+  // a full tank until the first update (a 1 m unit cylinder showed as a see-through column); the
+  // route preview's ghost robot has no paint inside
+  paint.scale.set(1, th - 0.01, 1);
+  paint.position.set(tx, 0, zTop + 0.005 + (th - 0.01) / 2);
+  paint.visible = !ghost;
   group.add(paint);
   const tank = new THREE.Mesh(new THREE.CylinderGeometry(tr, tr, th, 40, 1, true), tankMat);
   tank.rotation.x = Math.PI / 2;
   tank.position.set(tx, 0, zTop + th / 2);
-  tank.renderOrder = 3;
+  tank.castShadow = !ghost;
+  tank.receiveShadow = true;
   group.add(tank);
   const lid = new THREE.Mesh(new THREE.CylinderGeometry(tr, tr * 0.96, 0.02, 40), shell);
   lid.rotation.x = Math.PI / 2;
@@ -311,12 +393,31 @@ export function buildRobot(geo: RobotGeometry, opts: { ghost?: boolean } = {}): 
     band.position.set(tx, 0, z);
     group.add(band);
   }
-  // tank shadow proxy (the tank itself is transparent)
-  const shadowProxy = new THREE.Mesh(new THREE.CylinderGeometry(tr, tr, th, 20), new THREE.MeshBasicMaterial({ colorWrite: false, depthWrite: false }));
-  shadowProxy.rotation.x = Math.PI / 2;
-  shadowProxy.position.copy(tank.position);
-  shadowProxy.castShadow = !ghost;
-  group.add(shadowProxy);
+  // level windows on the sides and the back: a dark slot with the white paint level and scale ticks
+  const winH = th - 0.07;
+  const winZ = zTop + 0.035;
+  const levels: THREE.Mesh[] = [];
+  for (const a of [Math.PI / 2, Math.PI, -Math.PI / 2]) {
+    const c = Math.cos(a);
+    const sn = Math.sin(a);
+    const slot = new THREE.Mesh(new THREE.BoxGeometry(0.006, 0.03, winH), gloss);
+    slot.position.set(tx + (tr + 0.001) * c, (tr + 0.001) * sn, winZ + winH / 2);
+    slot.rotation.z = a;
+    group.add(slot);
+    const lv = new THREE.Mesh(new THREE.BoxGeometry(0.006, 0.02, 1), levelMat);
+    lv.position.set(tx + (tr + 0.0025) * c, (tr + 0.0025) * sn, winZ + winH / 2);
+    lv.scale.z = winH;
+    lv.rotation.z = a;
+    group.add(lv);
+    levels.push(lv);
+    for (let k = 1; k < 4; k++) {
+      const tick = new THREE.Mesh(new THREE.BoxGeometry(0.004, 0.008, 0.003), seamMat);
+      const ta = a + 0.16;
+      tick.position.set(tx + (tr + 0.0015) * Math.cos(ta), (tr + 0.0015) * Math.sin(ta), winZ + (winH * k) / 4);
+      tick.rotation.z = ta;
+      group.add(tick);
+    }
+  }
 
   // ---- E-stop mushroom on a yellow collar
   const ex = X0 + 0.22;
@@ -333,6 +434,10 @@ export function buildRobot(geo: RobotGeometry, opts: { ghost?: boolean } = {}): 
 
   // ---- GNSS antenna on a short mast above the nozzle
   group.add(bar(new THREE.Vector3(0, 0, zTop), new THREE.Vector3(0, 0, zTop + 0.26), 0.012, metal, 12));
+  const collarM = new THREE.Mesh(new THREE.CylinderGeometry(0.022, 0.026, 0.03, 20), dark);
+  collarM.rotation.x = Math.PI / 2;
+  collarM.position.set(0, 0, zTop + 0.035);
+  group.add(collarM);
   const plate = new THREE.Mesh(new THREE.CylinderGeometry(0.07, 0.07, 0.012, 32), dark);
   plate.rotation.x = Math.PI / 2;
   plate.position.set(0, 0, zTop + 0.265);
@@ -469,6 +574,33 @@ export function buildRobot(geo: RobotGeometry, opts: { ghost?: boolean } = {}): 
   contact.renderOrder = 1;
   group.add(contact);
 
+  // at night the headlights glow and throw a pool of light on the grass ahead
+  const pc = document.createElement('canvas');
+  pc.width = pc.height = 128;
+  const px2 = pc.getContext('2d')!;
+  const pg = px2.createRadialGradient(64, 64, 0, 64, 64, 64);
+  pg.addColorStop(0, 'rgba(255,244,214,0.9)');
+  pg.addColorStop(0.45, 'rgba(255,236,196,0.35)');
+  pg.addColorStop(1, 'rgba(255,230,180,0)');
+  px2.fillStyle = pg;
+  px2.fillRect(0, 0, 128, 128);
+  const poolTex = new THREE.CanvasTexture(pc);
+  const poolMat = new THREE.MeshBasicMaterial({ map: poolTex, transparent: true, opacity: 0, depthWrite: false, blending: THREE.AdditiveBlending, fog: false });
+  const pool = new THREE.Mesh(new THREE.PlaneGeometry(1.9, 1.15), poolMat);
+  pool.position.set(X1 + 0.85, 0, 0.016);
+  pool.renderOrder = 2;
+  pool.visible = false;
+  group.add(pool);
+  const haloMat = new THREE.SpriteMaterial({ map: flashTex, color: 0xfff1d0, transparent: true, opacity: 0, depthWrite: false, blending: THREE.AdditiveBlending });
+  const halos = lamps.map((p) => {
+    const h = new THREE.Sprite(haloMat);
+    h.scale.set(0.16, 0.16, 1);
+    h.position.set(p.x + 0.01, p.y, p.z);
+    h.visible = false;
+    group.add(h);
+    return h;
+  });
+
   // ---- far-away marker: glowing ring on the ground (scaled by the caller)
   const marker = new THREE.Group();
   const ringMat = new THREE.MeshBasicMaterial({ color: 0x5b9bff, transparent: true, opacity: 0.9, depthWrite: false });
@@ -493,7 +625,7 @@ export function buildRobot(geo: RobotGeometry, opts: { ghost?: boolean } = {}): 
   // the axle line, a little, as on a real chassis.
   const body = new THREE.Group();
   body.position.set(0, 0, R);
-  const unsprung = new Set<THREE.Object3D>([...wheels, swivel, contact]);
+  const unsprung = new Set<THREE.Object3D>([...wheels, swivel, contact, pool]);
   for (const c of [...group.children]) {
     if (unsprung.has(c)) continue;
     group.remove(c);
@@ -590,7 +722,21 @@ export function buildRobot(geo: RobotGeometry, opts: { ghost?: boolean } = {}): 
       const h = (th - 0.01) * f;
       paint.scale.set(1, h, 1);
       paint.position.set(tx, 0, zTop + 0.005 + h / 2 - R); // in the sprung body, whose origin is on the axle
+      const wh = winH * f;
+      for (const lv of levels) {
+        lv.scale.z = wh;
+        lv.position.z = winZ + wh / 2 - R;
+      }
       spray.visible = spraying;
+    },
+    setNight(n) {
+      if (ghost) return;
+      const on = n > 0.02;
+      pool.visible = on;
+      poolMat.opacity = 0.55 * n;
+      for (const h of halos) h.visible = on;
+      haloMat.opacity = 0.9 * n;
+      glass.emissiveIntensity = 1.6 + 1.4 * n;
     },
     pulse(tS) {
       if (ghost) return;
@@ -629,7 +775,7 @@ export function buildRobot(geo: RobotGeometry, opts: { ghost?: boolean } = {}): 
         m.depthWrite = on ? false : b.d;
         m.needsUpdate = true;
       }
-      shadowProxy.castShadow = !on;
+      tank.castShadow = !on;
     },
     anchors,
     dispose() {
@@ -643,6 +789,10 @@ export function buildRobot(geo: RobotGeometry, opts: { ghost?: boolean } = {}): 
       shTex.dispose();
       flashTex.dispose();
       flashMat.dispose();
+      hazardTex.dispose();
+      poolTex.dispose();
+      poolMat.dispose();
+      haloMat.dispose();
       ringMat.dispose();
       discMat.dispose();
     },
