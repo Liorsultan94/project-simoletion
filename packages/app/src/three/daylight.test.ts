@@ -14,13 +14,27 @@ describe('time of day (decision 74)', () => {
     expect(noon.z).toBeGreaterThan(evening.z);
   });
 
-  it('a low sun is warmer and weaker, and stays above the horizon', () => {
-    const low = daylightAt(FIRST_HOUR);
+  it('a low sun is warmer and weaker', () => {
+    const low = daylightAt(6.5);
     const high = daylightAt(12.5);
     expect(low.elevation).toBeGreaterThan(3);
     expect(low.sunIntensity).toBeLessThan(high.sunIntensity);
     expect(low.sunColor.b).toBeLessThan(high.sunColor.b); // less blue = warmer
-    expect(daylightAt(3).elevation).toBeCloseTo(low.elevation, 6); // clamped to the day
+    expect(high.night).toBe(0);
+  });
+
+  it('after dusk the floodlights take over (decision 77)', () => {
+    const night = daylightAt(22);
+    expect(daylightAt(22).elevation).toBeLessThan(-5);
+    expect(night.night).toBe(1);
+    // the shadow-casting light comes from high above, never from below the ground
+    expect(night.lightDir.z).toBeGreaterThan(0.7);
+    for (let h = 0; h < 24; h += 0.25) expect(daylightAt(h).lightDir.z).toBeGreaterThan(0.05);
+    // the dark closes in round the lit field
+    expect(night.fogDensity).toBeGreaterThan(daylightAt(12).fogDensity * 3);
+    expect(daylightAt(3).night).toBe(1);
+    // the day wraps round: 24:00 is midnight
+    expect(daylightAt(24).elevation).toBeCloseTo(daylightAt(0).elevation, 6);
   });
 
   it('keeps the tuned afternoon look by default', () => {
@@ -36,13 +50,13 @@ describe('time of day (decision 74)', () => {
     expect(daylightAt(12).dew).toBe(0);
   });
 
-  it('follows the clock in daylight and falls back to the afternoon at night', () => {
+  it('follows the time in Israel, night included', () => {
     // Israel time, whatever the device's time zone: UTC+3 in summer, UTC+2 in winter
     expect(autoHour(new Date(Date.UTC(2026, 5, 1, 6, 30)))).toBeCloseTo(9.5);
     expect(autoHour(new Date(Date.UTC(2026, 11, 17, 8, 15)))).toBeCloseTo(10.25);
-    expect(autoHour(new Date(Date.UTC(2026, 5, 1, 20, 0)))).toBe(DEFAULT_HOUR); // 23:00 in Israel
-    expect(autoHour(new Date(Date.UTC(2026, 11, 17, 2, 0)))).toBe(DEFAULT_HOUR); // 4:00 in Israel
-    expect(FIRST_HOUR).toBeLessThan(LAST_HOUR);
+    expect(autoHour(new Date(Date.UTC(2026, 5, 1, 20, 0)))).toBeCloseTo(23); // night stadium
+    expect(FIRST_HOUR).toBe(0);
+    expect(LAST_HOUR).toBe(24);
   });
 
   it('reads the hour in Israel across the summer-time change', () => {

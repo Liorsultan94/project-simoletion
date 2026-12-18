@@ -255,6 +255,29 @@ const APRON = new THREE.MeshStandardMaterial({ color: 0x8c8f8f, roughness: 0.95,
 const FENCE_GREEN = new THREE.MeshStandardMaterial({ color: 0x1c3b2a, roughness: 0.85, side: THREE.DoubleSide });
 const POLE = new THREE.MeshStandardMaterial({ color: 0x8d969f, roughness: 0.5, metalness: 0.6 });
 const LAMP = new THREE.MeshStandardMaterial({ color: 0xffffff, emissive: 0xfff4d6, emissiveIntensity: 0.6, roughness: 0.3 });
+/** The glow round a floodlight head at night (decision 77). */
+const HALO_MAT = (() => {
+  const c = document.createElement('canvas');
+  c.width = c.height = 128;
+  const x = c.getContext('2d')!;
+  const g = x.createRadialGradient(64, 64, 0, 64, 64, 64);
+  g.addColorStop(0, 'rgba(255,255,250,1)');
+  g.addColorStop(0.12, 'rgba(255,250,235,0.85)');
+  g.addColorStop(0.35, 'rgba(235,240,255,0.22)');
+  g.addColorStop(1, 'rgba(220,230,255,0)');
+  x.fillStyle = g;
+  x.fillRect(0, 0, 128, 128);
+  const t = new THREE.CanvasTexture(c);
+  t.colorSpace = THREE.SRGBColorSpace;
+  return new THREE.SpriteMaterial({ map: t, transparent: true, depthWrite: false, opacity: 0, blending: THREE.AdditiveBlending, fog: false });
+})();
+
+/** Floodlights on (1) or off (0): the lamps glow and a halo shows round each head (decision 77). */
+export function setFloodlights(on: number): void {
+  LAMP.emissiveIntensity = 0.6 + 5.4 * on;
+  HALO_MAT.opacity = on;
+  HALO_MAT.visible = on > 0.01;
+}
 
 let boardTex: THREE.CanvasTexture[] | null = null;
 
@@ -474,6 +497,12 @@ export function floodlight(g: THREE.Group, x: number, y: number, h: number, face
       g.add(l);
     }
   }
+  // the glow of the head, seen at night
+  const halo = new THREE.Sprite(HALO_MAT);
+  halo.position.set(x + Math.cos(a) * 0.6, y + Math.sin(a) * 0.6, h + (rowsN * 0.75) / 2);
+  halo.scale.setScalar(h > 20 ? 16 : 6);
+  halo.renderOrder = 5;
+  g.add(halo);
 }
 
 /** Painted tree sprite (trunk, branches, leafy crown lit from the sun side), transparent background. */

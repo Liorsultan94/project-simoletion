@@ -23,7 +23,8 @@ import { paintLayer } from '../canvas/paintLayer';
 import { runOff } from '../canvas/scene2d';
 import { buildFurniture, disposeGroup, flutterFlag } from './furniture3d';
 import { Clouds } from './clouds';
-import { buildGround, buildSurroundings, createSky, grassUniforms, type Ground, type Surroundings } from './environment';
+import { buildGround, buildSurroundings, createSky, grassUniforms, setFloodlights, type Ground, type Surroundings } from './environment';
+import { SkyDeco } from './skyDeco';
 import { daylightAt, DEFAULT_HOUR, WIND, type Daylight } from './daylight';
 import type { Sky } from 'three/addons/objects/Sky.js';
 import { XRAY_PARTS, type XrayPart, buildRobot, lightMode, type Robot3D } from './robot3d';
@@ -113,6 +114,7 @@ export class StadiumEngine {
   private envSky: Sky | null = null;
   private envScene = new THREE.Scene();
   private clouds = new Clouds();
+  private skyDeco = new SkyDeco();
   private composer: EffectComposer | null = null;
   private gtao: GTAOPass | null = null;
   private surroundings: Surroundings | null = null;
@@ -206,7 +208,7 @@ export class StadiumEngine {
     const sky = createSky();
     this.scene.add(sky);
     this.sky = sky;
-    this.scene.add(this.clouds.group);
+    this.scene.add(this.clouds.group, this.skyDeco.group);
     // image-based lighting from the same sky
     this.pmrem = new THREE.PMREMGenerator(r);
     this.envSky = createSky();
@@ -869,6 +871,7 @@ export class StadiumEngine {
     if (!this.warm) return;
     this.dirty = false;
     this.fitShadow();
+    this.skyDeco.follow(this.camera);
     // far-away marker: constant-ish screen size, fades out close up
     if (this.robot) {
       const dist = this.camera.position.distanceTo(this.robot.group.position);
@@ -909,6 +912,9 @@ export class StadiumEngine {
     this.scene.environment = this.envRT.texture;
     this.scene.environmentIntensity = d.envIntensity;
     (this.scene.fog as THREE.FogExp2).color.copy(d.fog);
+    (this.scene.fog as THREE.FogExp2).density = d.fogDensity;
+    setFloodlights(d.night);
+    this.skyDeco.set(d);
     this.hemi.color.copy(d.hemiSky);
     this.hemi.groundColor.copy(d.hemiGround);
     this.hemi.intensity = d.hemiIntensity;
@@ -1019,7 +1025,7 @@ export class StadiumEngine {
     sc.far = 900;
     sc.updateProjectionMatrix();
     this.sun.target.position.set(cx, cy, 0);
-    this.sun.position.set(cx, cy, 0).addScaledVector(this.day.dir, 400);
+    this.sun.position.set(cx, cy, 0).addScaledVector(this.day.lightDir, 400);
     this.clouds.setCenter(cx, cy);
     this.sun.shadow.radius = full ? 3 : 4;
   }
@@ -1046,6 +1052,7 @@ export class StadiumEngine {
     if (this.wetGroup) (this.wetGroup.userData.dispose as () => void)();
     this.mist.dispose();
     this.clouds.dispose();
+    this.skyDeco.dispose();
     clearTimeout(this.paintTimer);
     if (this.furniture) disposeGroup(this.furniture);
     this.surroundings?.dispose();

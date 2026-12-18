@@ -318,9 +318,9 @@ export default function Stadium3D({ field, frame, pose, truth = null, look, laye
                 data-testid="sun-range"
               />
               <div className="sun-scale" dir="ltr" aria-hidden="true">
-                <span>{formatHour(FIRST_HOUR)}</span>
-                <span>12:00</span>
-                <span>{formatHour(LAST_HOUR)}</span>
+                {[0, 6, 12, 18, 24].map((h) => (
+                  <span key={h}>{formatHour(h)}</span>
+                ))}
               </div>
               <button type="button" className={`sun-auto ${hourPref === 'auto' ? 'on' : ''}`} aria-pressed={hourPref === 'auto'} onClick={() => pickHour('auto')} data-testid="sun-auto">
                 {t('map.sun.auto')}

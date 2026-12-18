@@ -1,17 +1,18 @@
 import * as THREE from 'three';
 
 /**
- * Time of day in the 3D view (decision 74): where the sun stands and what the light looks like at a
- * given local hour. A simple day arc, not an almanac: the sun rises in the east at 6:00, crosses the
- * south (northern hemisphere) and sets in the west at 19:00, at most 60° high. The lights follow
+ * Time of day in the 3D view (decisions 74, 77): where the sun stands and what the light looks like
+ * at a given local hour. A simple day arc, not an almanac: the sun rises in the east at 6:00, crosses
+ * the south (northern hemisphere) and sets in the west at 19:00, at most 60° high. The lights follow
  * the sun's height: low sun is warm, weaker and casts long shadows; high sun is white and hard.
+ * After dusk the stadium's floodlights take over (a night stadium), with stars and a moon.
  */
 
 /** The look the 3D view was tuned for (sun in the south-west, about 50° high). */
 export const DEFAULT_HOUR = 15.25;
-/** The hours the view can show (a night stadium is not built: the sun stays above the horizon). */
-export const FIRST_HOUR = 6.5;
-export const LAST_HOUR = 18.5;
+/** The hours the slider covers: the whole day. */
+export const FIRST_HOUR = 0;
+export const LAST_HOUR = 24;
 
 /** Wind that moves the clouds [m/s] (x, y); the breeze on the ground blows the same way (decision 75). */
 export const WIND = new THREE.Vector2(2.2, 0.9);
@@ -21,8 +22,13 @@ const SET = 19;
 const PEAK_DEG = 60;
 
 export interface Daylight {
-  /** Direction towards the sun (world ENU: x east, y north, z up), unit length. */
+  /** Direction towards the sun (world ENU: x east, y north, z up), unit length; below the horizon at night. */
   dir: THREE.Vector3;
+  /** Direction towards the main light that casts the shadows: the sun by day, the floodlights by night. */
+  lightDir: THREE.Vector3;
+  /** 0 by day, 1 at night (the floodlights are on), in between at dusk and dawn. */
+  night: number;
+  fogDensity: number;
   /** Sun height above the horizon [deg]. */
   elevation: number;
   sunColor: THREE.Color;
@@ -65,37 +71,59 @@ export function israelHour(d = new Date()): number {
   return d.getHours() + d.getMinutes() / 60;
 }
 
-/** The hour to show: Israel time in daylight; at night the usual afternoon look. */
+/** The hour to show when following the clock: the hour in Israel, night included. */
 export function autoHour(d = new Date()): number {
-  const h = israelHour(d);
-  return h >= FIRST_HOUR && h <= LAST_HOUR ? h : DEFAULT_HOUR;
+  return israelHour(d);
 }
 
+/** Sun height [deg] at an hour: the day arc, and below the horizon (down to -30°) through the night. */
+export function sunElevation(hour: number): number {
+  const h = ((hour % 24) + 24) % 24;
+  if (h >= RISE && h <= SET) return PEAK_DEG * Math.sin((Math.PI * (h - RISE)) / (SET - RISE));
+  const g = (h > SET ? h - SET : h + 24 - SET) / (24 - (SET - RISE));
+  return -30 * Math.sin(Math.PI * g);
+}
+
+/** Where the floodlights' combined light seems to come from: high over one corner of the field. */
+const FLOOD_DIR = new THREE.Vector3(0.42, -0.34, 0.84).normalize();
+
 export function daylightAt(hourIn: number): Daylight {
-  const hour = Math.min(LAST_HOUR, Math.max(FIRST_HOUR, hourIn));
+  const hour = ((hourIn % 24) + 24) % 24;
+  const elevation = sunElevation(hour);
+  // the sun's bearing goes on round the sky through the night
   const f = (hour - RISE) / (SET - RISE);
-  const elevation = PEAK_DEG * Math.sin(Math.PI * f);
   const az = THREE.MathUtils.degToRad(90 + f * 195); // from north, clockwise: east 90°, south 180°, west 270°
   const el = THREE.MathUtils.degToRad(elevation);
   const dir = new THREE.Vector3(Math.cos(el) * Math.sin(az), Math.cos(el) * Math.cos(az), Math.sin(el)).normalize();
   // 0 with the sun low, 1 high
   const hi = smooth(4, 38, elevation);
+  // the floodlights come on as the sun goes down (fully on at 5° below the horizon)
+  const night = 1 - smooth(-5, 2.5, elevation);
+  const sunLit = new THREE.Vector3(dir.x, dir.y, Math.max(dir.z, 0.06)).normalize();
+  const lightDir = sunLit.lerp(FLOOD_DIR, night).normalize();
+  const mixN = (day: THREE.Color, nightC: number, k = night) => day.lerp(new THREE.Color(nightC), k);
+  const morningDew = hour < RISE ? 1 : 1 - smooth(7.5, 10, hour);
   return {
     dir,
+    lightDir,
+    night,
     elevation,
-    sunColor: lerpC(0xff8a3d, 0xfff0d8, Math.pow(hi, 0.75)),
-    sunIntensity: 3.1 * (0.5 + 0.5 * hi),
-    hemiSky: lerpC(0xffb98a, 0xcfe3ff, hi),
-    hemiGround: lerpC(0x5a4a2a, 0x40562c, hi),
-    hemiIntensity: 0.45 * (0.7 + 0.3 * hi),
-    fog: lerpC(0xe6c4a2, 0xc4d4e2, hi),
-    exposure: 0.86 * (1 + 0.22 * (1 - hi)),
-    envIntensity: 0.55 * (0.7 + 0.3 * hi),
+    sunColor: mixN(lerpC(0xff8a3d, 0xfff0d8, Math.pow(hi, 0.75)), 0xeef3ff),
+    sunIntensity: 3.1 * (0.5 + 0.5 * hi) * (1 - night) + 1.7 * night,
+    hemiSky: mixN(lerpC(0xffb98a, 0xcfe3ff, hi), 0x22304c),
+    hemiGround: mixN(lerpC(0x5a4a2a, 0x40562c, hi), 0x0c140b),
+    hemiIntensity: 0.45 * (0.7 + 0.3 * hi) * (1 - night) + 0.3 * night,
+    fog: mixN(lerpC(0xe6c4a2, 0xc4d4e2, hi), 0x070b16),
+    // at night the dark closes in: the lit field stands out from the black beyond the stands
+    fogDensity: 0.0011 + 0.0042 * night,
+    exposure: 0.86 * (1 + 0.22 * (1 - hi)) * (1 - night) + 0.8 * night,
+    envIntensity: 0.55 * (0.7 + 0.3 * hi) * (1 - night) + 0.16 * night,
     turbidity: 4.5 + 5 * (1 - hi),
     rayleigh: 1.4 + 1.4 * (1 - hi),
-    cloudTint: lerpC(0xffc49a, 0xffffff, hi),
-    cloudShade: 0.45 + 0.55 * hi,
-    dew: 1 - smooth(7.5, 10, hour),
+    cloudTint: mixN(lerpC(0xffc49a, 0xffffff, hi), 0x1e2638),
+    cloudShade: (0.45 + 0.55 * hi) * (1 - night),
+    // dew settles in the evening and lies until mid-morning
+    dew: Math.max(morningDew, 0.7 * smooth(19.5, 22, hour)),
   };
 }
 
